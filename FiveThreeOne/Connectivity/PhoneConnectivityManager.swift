@@ -15,6 +15,10 @@ final class PhoneConnectivityManager: NSObject {
 
     var isWatchReachable = false
 
+    /// Build of the watch app, as it last reported (see BuildInfo).
+    var watchBuild: String? = UserDefaults.standard.string(forKey: PhoneConnectivityManager.watchBuildKey)
+    private static let watchBuildKey = "watchSync.watchBuild"
+
     // Watch-initiated actions (observed by TemplateWorkoutView)
     var watchRequestedCompleteSet: WatchCompleteSetRequest? = nil
     var watchRequestedStopTimer = false
@@ -288,9 +292,14 @@ extension PhoneConnectivityManager: WCSessionDelegate {
         let timestamps = message["timestamps"] as? [Double]
         let completeSetExercise = message["exerciseName"] as? String
         let completeSetID = message["setID"] as? String
+        let build = message["build"] as? String
         Task { @MainActor in
             switch type {
             case "requestState":
+                if let build, build != self.watchBuild {
+                    self.watchBuild = build
+                    UserDefaults.standard.set(build, forKey: Self.watchBuildKey)
+                }
                 self.pushNow()
             case "completeSet":
                 self.watchRequestedCompleteSet = WatchCompleteSetRequest(

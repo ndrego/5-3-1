@@ -269,6 +269,23 @@ struct SettingsView: View {
                         showingBackup = true
                     }
                 }
+
+                Section {
+                    LabeledContent("iPhone app", value: BuildInfo.display)
+                        .accessibilityIdentifier("phone-build")
+                    LabeledContent("Watch app", value: PhoneConnectivityManager.shared.watchBuild ?? "Not seen yet")
+                        .accessibilityIdentifier("watch-build")
+                } header: {
+                    Text("About")
+                } footer: {
+                    if let watch = PhoneConnectivityManager.shared.watchBuild, watch != BuildInfo.display {
+                        Text("The watch app is a different build. Update it from the Watch app on your iPhone (My Watch → 531 Strength).")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("The watch reports its build when it connects. Matching builds mean the watch app is up to date.")
+                    }
+                }
+                .monospacedDigit()
             }
             .navigationTitle("Settings")
             .sheet(isPresented: $showingTMSetup) {

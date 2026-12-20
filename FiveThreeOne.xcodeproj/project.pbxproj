@@ -26,6 +26,7 @@
 		43FC0A74596CFFC120F0EB4D /* FiveThreeOneWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 7A653AE9EF84C01A0206343E /* FiveThreeOneWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		48BDBA5AC83282EB019B791D /* ProgramEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 810DDFCD0FAC14BD2A4D1B1E /* ProgramEngineTests.swift */; };
 		49C4EAFFB2A489D84C16661C /* UserSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D7695B5AD6606F0A852EB2 /* UserSettings.swift */; };
+		4B727E7AFE32A276D1847489 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A0A7443D709AFFF2ECB453 /* BuildInfo.swift */; };
 		4B8B8FAC7E2C2735F6675490 /* DoubleProgression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EFD6C771A3A90E9D79DDAED /* DoubleProgression.swift */; };
 		4BE90F7735ED5DCE1A60B616 /* Cycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0247C0C120E576E7E0290C60 /* Cycle.swift */; };
 		54015AAAD061F5F3D5D2FB6B /* DemoDataSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2173EE38B16F9B9F345C5575 /* DemoDataSeeder.swift */; };
@@ -66,6 +67,7 @@
 		E6DE8A1C5F83EBA22F1D4136 /* UIRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCAAC74C86F9F7DE1501D1D7 /* UIRegressionTests.swift */; };
 		E6E8F2A2331CDD52521F0423 /* BackupManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A52D1444397B119B709FC76 /* BackupManager.swift */; };
 		E74EED874D95E9E6EA5A24AA /* HistoryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9B54678A56D15CD4243E9B7 /* HistoryListView.swift */; };
+		EA2F93295C100EA5DDC97048 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A0A7443D709AFFF2ECB453 /* BuildInfo.swift */; };
 		EEEB5203544342942CADC095 /* WatchSyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0BD9CE560C55BCABD8C042 /* WatchSyncState.swift */; };
 		F1AB479CFDBCE4176BA21B40 /* WatchWorkoutManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627679734B52F316E9A55257 /* WatchWorkoutManager.swift */; };
 		F22696A242FF8A8A99432EF3 /* ProgramEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EF430C5547890FEBB16A3B4 /* ProgramEngine.swift */; };
@@ -129,6 +131,7 @@
 		2A24EB0B7C4C3A70DA0FF949 /* WatchHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchHomeView.swift; sourceTree = "<group>"; };
 		2ADAE2D0E19BDA6343C20FC8 /* FiveThreeOneWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FiveThreeOneWatch.entitlements; sourceTree = "<group>"; };
 		2C8617DEC3D016FB142EDC14 /* LiftSparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiftSparklineView.swift; sourceTree = "<group>"; };
+		30A0A7443D709AFFF2ECB453 /* BuildInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = "<group>"; };
 		3197C68B90AD54986FDB9AC3 /* FiveThreeOneWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveThreeOneWatchApp.swift; sourceTree = "<group>"; };
 		32D7695B5AD6606F0A852EB2 /* UserSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserSettings.swift; sourceTree = "<group>"; };
 		342892DF7BB145BC5C61A846 /* SetRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetRowView.swift; sourceTree = "<group>"; };
@@ -297,6 +300,7 @@
 		7C8DE154250AE88B74E5724D /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				30A0A7443D709AFFF2ECB453 /* BuildInfo.swift */,
 				EF0BD9CE560C55BCABD8C042 /* WatchSyncState.swift */,
 			);
 			path = Shared;
@@ -445,6 +449,7 @@
 			buildPhases = (
 				E437C54626C849923D637D61 /* Sources */,
 				BF9CEF93D5C17D5930A463DF /* Resources */,
+				202B1BD9EFBABEC25636FA3F /* Stamp build number */,
 			);
 			buildRules = (
 			);
@@ -464,6 +469,7 @@
 				6831EBC20EE79085BBB78FB1 /* Sources */,
 				A971EDF35A9C0A7A4D6B5F2D /* Resources */,
 				EFF9DCCF2189C7D326B68A60 /* Embed Watch Content */,
+				1399A7BCF05212874A7BEAAE /* Stamp build number */,
 			);
 			buildRules = (
 			);
@@ -584,6 +590,49 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+		1399A7BCF05212874A7BEAAE /* Stamp build number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp build number";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/stamp-build.sh\"";
+		};
+		202B1BD9EFBABEC25636FA3F /* Stamp build number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp build number";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/stamp-build.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		35C72D6D9B379E088FA666F9 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -609,6 +658,7 @@
 				CE817501D00DE6F4CC7EFFB8 /* ActiveWorkoutStore.swift in Sources */,
 				E6E8F2A2331CDD52521F0423 /* BackupManager.swift in Sources */,
 				025945D4757D7CD0B5F4BF2B /* BackupRestoreView.swift in Sources */,
+				EA2F93295C100EA5DDC97048 /* BuildInfo.swift in Sources */,
 				227FD27E1CE65EEA80E3A3AE /* CalibrationAnalyzer.swift in Sources */,
 				D0E5048E00A903C81B8F2832 /* CompletedSet.swift in Sources */,
 				7DF41D7559FBD0BE6D967BB8 /* CompletedWorkout.swift in Sources */,
@@ -654,6 +704,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4B727E7AFE32A276D1847489 /* BuildInfo.swift in Sources */,
 				FEB7E4B80AF7E25045F1EFA2 /* FiveThreeOneWatchApp.swift in Sources */,
 				A41D8A2A354CA3731B7A4DEF /* RepCountingManager.swift in Sources */,
 				29A582EAE6A0853AD03A3F06 /* WatchConnectivityManager.swift in Sources */,
@@ -742,6 +793,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_GENERATION_MODE = GeneratedByXcode;
 				INFOPLIST_KEY_CFBundleDisplayName = "531 Strength";
@@ -789,6 +841,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = FiveThreeOneWatch/FiveThreeOneWatch.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FiveThreeOneWatch/Info.plist;
 				INFOPLIST_GENERATION_MODE = GeneratedByXcode;
@@ -961,6 +1014,7 @@
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_GENERATION_MODE = GeneratedByXcode;
 				INFOPLIST_KEY_CFBundleDisplayName = "531 Strength";
@@ -988,6 +1042,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = FiveThreeOneWatch/FiveThreeOneWatch.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = FiveThreeOneWatch/Info.plist;
 				INFOPLIST_GENERATION_MODE = GeneratedByXcode;

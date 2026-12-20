@@ -38,7 +38,7 @@ final class WatchConnectivityManager {
     /// Ask the phone for its current state (e.g. when the watch app comes back
     /// to the foreground). The reply arrives as a normal state snapshot.
     func requestState() {
-        delegateHelper?.send(["type": "requestState"])
+        delegateHelper?.send(["type": "requestState", "build": BuildInfo.display])
     }
 
     func sendCompleteSet() {
