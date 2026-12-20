@@ -21,6 +21,10 @@ struct TemplateListView: View {
     }
 
     /// Determine the next week to train based on completed workouts in the current cycle.
+    private var showFiveThreeOne: Bool {
+        settings.first?.isFiveThreeOneEnabled ?? true
+    }
+
     private var suggestedWeek: Int {
         guard let cycle = currentCycle else { return 1 }
         let cycleWorkouts = workouts.filter { $0.cycleNumber == cycle.number }
@@ -35,11 +39,13 @@ struct TemplateListView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    weekPicker
+                if showFiveThreeOne {
+                    Section {
+                        weekPicker
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
 
                 if templates.isEmpty {
                     ContentUnavailableView(
@@ -97,6 +103,12 @@ struct TemplateListView: View {
             }
             .listStyle(.plain)
             .navigationTitle("Workout")
+            .onChange(of: selectedTemplate) { _, newValue in
+                // The recovery snapshot is used once. Once the restored workout
+                // is closed (finished or discarded) don't replay it next time
+                // the same template is opened.
+                if newValue == nil { recoverySnapshot = nil }
+            }
             .navigationDestination(item: $selectedTemplate) { template in
                 let snapshot = recoverySnapshot?.templateName == template.name ? recoverySnapshot : nil
                 TemplateWorkoutView(
@@ -108,11 +120,21 @@ struct TemplateListView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingNewTemplate = true
+                    Menu {
+                        Button {
+                            showingNewTemplate = true
+                        } label: {
+                            Label("New Template", systemImage: "square.and.pencil")
+                        }
+                        Button {
+                            WorkoutTemplate.addRepRangeTemplates(in: modelContext)
+                        } label: {
+                            Label("Add Rep-Range Templates", systemImage: "chart.line.uptrend.xyaxis")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .accessibilityIdentifier("add-template-menu")
                 }
             }
             .sheet(isPresented: $showingNewTemplate) {
@@ -147,6 +169,7 @@ struct TemplateListView: View {
                 }
                 Button("Discard", role: .destructive) {
                     ActiveWorkoutStore.delete()
+                    PhoneConnectivityManager.shared.sendWorkoutFinished()
                     recoverySnapshot = nil
                 }
             } message: {
@@ -231,7 +254,7 @@ struct TemplateListView: View {
                 }
             }
 
-            if let cycle = currentCycle {
+            if showFiveThreeOne, let cycle = currentCycle {
                 HStack(spacing: 12) {
                     ForEach(template.mainLifts, id: \.self) { lift in
                         let tm = cycle.trainingMax(for: lift)

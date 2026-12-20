@@ -14,9 +14,11 @@ struct FiveThreeOneWatchApp: App {
                 repCountingManager: repCountingManager
             )
             .onAppear {
-                connectivityManager.activate()
+                // Wire up managers before activating so the first state
+                // snapshot (delivered on activation) has somewhere to go.
                 connectivityManager.workoutManager = workoutManager
                 connectivityManager.repCountingManager = repCountingManager
+                connectivityManager.activate()
                 repCountingManager.requestMotionAuthorization()
             }
         }

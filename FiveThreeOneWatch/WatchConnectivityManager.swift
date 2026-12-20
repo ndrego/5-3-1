@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import WatchKit
 
 /// Watch-side WatchConnectivity manager. Receives rest timer and workout state from the phone.
 /// Separated from NSObject/WCSessionDelegate to avoid @MainActor @Observable + delegate dispatch crashes.
@@ -11,10 +12,22 @@ final class WatchConnectivityManager {
     var repCountingEnabled = false
     private var currentExerciseName: String?
 
+    /// Last snapshot received from the phone (applied or not).
+    private(set) var lastState: WatchSyncState?
+    /// Workout the user ended from the watch. The phone may still be running it;
+    /// we stop following it until the user taps Resume.
+    private(set) var dismissedWorkoutID: String?
+
+    /// The phone has a workout running that this watch is not following.
+    var phoneWorkoutAvailable: Bool {
+        guard let lastState, lastState.isActive, !lastState.isStale() else { return false }
+        return !(workoutManager?.workoutActive ?? false)
+    }
+
     private var delegateHelper: WCSessionDelegateHelper?
 
     func activate() {
-        guard WCSession.isSupported() else { return }
+        guard delegateHelper == nil, WCSession.isSupported() else { return }
         let helper = WCSessionDelegateHelper(manager: self)
         self.delegateHelper = helper
         let session = WCSession.default
@@ -22,8 +35,23 @@ final class WatchConnectivityManager {
         session.activate()
     }
 
+    /// Ask the phone for its current state (e.g. when the watch app comes back
+    /// to the foreground). The reply arrives as a normal state snapshot.
+    func requestState() {
+        delegateHelper?.send(["type": "requestState"])
+    }
+
     func sendCompleteSet() {
-        delegateHelper?.send(["type": "completeSet", "exerciseName": currentExerciseName ?? ""])
+        let sent = delegateHelper?.send([
+            "type": "completeSet",
+            "exerciseName": currentExerciseName ?? "",
+            "setID": lastState?.setID ?? ""
+        ]) ?? false
+        if !sent {
+            // Phone unreachable: tell the user it didn't go through rather than
+            // silently showing the same set again.
+            WKInterfaceDevice.current().play(.failure)
+        }
     }
 
     func sendStopTimer() {
@@ -55,89 +83,82 @@ final class WatchConnectivityManager {
         repCountingManager?.startCalibration()
     }
 
-    // MARK: - Message Handling (called from delegate helper on MainActor)
+    // MARK: - State sync
 
-    func handleMessage(
-        type: String,
-        totalSeconds: Int?,
-        remainingSeconds: Int?,
-        recoveryHR: Int?,
-        exerciseName: String?,
-        setNumber: Int?,
-        totalSets: Int?,
-        weight: Double?,
-        targetReps: Int?,
-        reps: Int?,
-        isAMRAP: Bool?,
-        isTimed: Bool?,
-        setType: String?,
-        enabled: Bool?,
-        sensitivity: [String: Double]?,
-        tempo: [String: Double]?
-    ) {
-        print("[WC] handleMessage type=\(type)")
-        switch type {
-        case "exerciseTimerStart":
-            workoutManager?.startExerciseTimer(seconds: totalSeconds ?? 30)
+    /// Apply a snapshot from the phone. Snapshots are complete, so applying one
+    /// fully replaces whatever the watch was showing; out-of-order or duplicate
+    /// snapshots are ignored by sequence number.
+    func apply(_ incoming: WatchSyncState) {
+        guard WatchSyncState.shouldApply(incoming, over: lastState) else { return }
+        lastState = incoming
 
-        case "exerciseTimerStop":
-            workoutManager?.stopExerciseTimer()
-
-        case "timerStart":
-            let total = totalSeconds ?? 180
-            let effectiveRecovery = (recoveryHR == nil || recoveryHR == 0) ? nil : recoveryHR
-            workoutManager?.startTimer(seconds: total, recoveryHR: effectiveRecovery)
-            _ = repCountingManager?.stopCounting()
-
-        case "timerStop":
-            workoutManager?.stopTimer()
-
-        case "timerCompleted":
-            workoutManager?.timerCompletedFromPhone()
-
-        case "timerAdjust":
-            if let remaining = remainingSeconds, let total = totalSeconds {
-                workoutManager?.adjustTimer(remaining: remaining, total: total)
+        guard incoming.isActive, !incoming.isStale() else {
+            if workoutManager?.workoutActive ?? false {
+                stopWorkout(averageEffort: incoming.averageEffort)
             }
+            return
+        }
+        if incoming.workoutID == dismissedWorkoutID { return }
 
-        case "workoutStart":
-            startWorkout()
+        // A different workout than the one we're running (the phone's "finish"
+        // for the old one never arrived): close the old session first.
+        if let running = workoutManager?.activeWorkoutID, running != incoming.workoutID {
+            stopWorkout()
+        }
+        startWorkout(id: incoming.workoutID)
 
-        case "workoutFinish":
-            // Handled above in delegate helper with effort score
-            break
+        let setChanged = incoming.setID != workoutManager?.currentSetID
+        currentExerciseName = incoming.exerciseName
+        repCountingEnabled = incoming.repCountingEnabled
+        workoutManager?.updateCurrentSet(
+            setID: incoming.setID,
+            exercise: incoming.exerciseName,
+            setNumber: incoming.setNumber,
+            totalSets: incoming.totalSets,
+            setsCompleted: incoming.setsCompleted,
+            weight: incoming.weight,
+            targetReps: incoming.targetReps,
+            isAMRAP: incoming.isAMRAP,
+            setType: incoming.setType,
+            isTimed: incoming.isTimed
+        )
 
-        case "currentSet":
-            currentExerciseName = exerciseName
-            workoutManager?.updateCurrentSet(
-                exercise: exerciseName ?? "",
-                setNumber: setNumber ?? 0,
-                totalSets: totalSets ?? 0,
-                weight: weight ?? 0,
-                targetReps: targetReps ?? 0,
-                isAMRAP: isAMRAP ?? false,
-                setType: setType ?? "main",
-                isTimed: isTimed ?? false
-            )
-            // Don't auto-start rep counting — user taps Start on watch.
-            // Just stop any active counting from the previous set.
+        let restWasRunning = workoutManager?.timerRunning ?? false
+        workoutManager?.syncRestTimer(
+            endsAt: incoming.restEndsAt,
+            total: incoming.restTotalSeconds,
+            recoveryHR: incoming.recoveryHR
+        )
+        workoutManager?.syncExerciseTimer(endsAt: incoming.exerciseTimerEndsAt)
+
+        // Rep counting belongs to one set: stop it when the set changes, a rest
+        // starts, or the phone turned it off.
+        let restStarted = !restWasRunning && (workoutManager?.timerRunning ?? false)
+        if setChanged || restStarted || !incoming.repCountingEnabled || incoming.isTimed {
             _ = repCountingManager?.stopCounting()
+        }
+    }
 
-        case "setComplete":
-            workoutManager?.markSetCompleted(
-                exercise: exerciseName ?? "",
-                setNumber: setNumber ?? 0,
-                totalSets: totalSets ?? 0,
-                weight: weight ?? 0,
-                reps: reps ?? 0,
-                setType: setType ?? "main"
-            )
-            // Don't stopCounting here — timerStart handles that.
-            // setComplete is also sent from sendWatchContext() for display updates.
+    /// User ended the workout from the watch. Stops the watch side only.
+    func endWorkoutFromWatch() {
+        dismissedWorkoutID = workoutManager?.activeWorkoutID ?? lastState?.workoutID
+        sendStopTimer()
+        stopWorkout()
+    }
 
-        case "repCountingEnabled":
-            repCountingEnabled = enabled ?? false
+    /// Start following the phone's workout again after ending it on the watch.
+    func resumePhoneWorkout() {
+        dismissedWorkoutID = nil
+        guard let state = lastState else { return }
+        lastState = nil  // force re-apply
+        apply(state)
+        requestState()
+    }
 
+    // MARK: - One-off commands
+
+    func handleMessage(type: String, sensitivity: [String: Double]?, tempo: [String: Double]?) {
+        switch type {
         case "repTuning":
             if let sensitivity {
                 repCountingManager?.sensitivityOverrides = sensitivity
@@ -145,42 +166,44 @@ final class WatchConnectivityManager {
             if let tempo {
                 repCountingManager?.tempoOverrides = tempo
             }
-
         default:
             break
         }
     }
 
     func startRepCounting() {
-        guard repCountingEnabled, let name = currentExerciseName else { return }
+        guard repCountingEnabled, let name = currentExerciseName, !name.isEmpty else { return }
         repCountingManager?.onRepCounted = { [weak self] count in
             self?.sendRepCount(count)
         }
         repCountingManager?.startCounting(exerciseName: name)
     }
 
-    func startWorkout() {
-        guard !(workoutManager?.workoutActive ?? false) else {
-            print("[WC] startWorkout skipped — already active")
-            return
-        }
-        print("[WC] startWorkout — setting up callbacks")
-        workoutManager?.workoutActive = true
-        workoutManager?.onHeartRateUpdate = { [weak self] bpm in
+    private func startWorkout(id: String) {
+        guard let workoutManager, !workoutManager.workoutActive else { return }
+        print("[WC] startWorkout \(id)")
+        workoutManager.workoutActive = true
+        workoutManager.activeWorkoutID = id
+        workoutManager.onHeartRateUpdate = { [weak self] bpm in
             self?.sendHeartRate(bpm)
         }
-        workoutManager?.startWorkoutSession()
+        workoutManager.startWorkoutSession()
     }
 
     func stopWorkout(averageEffort: Double? = nil) {
         workoutManager?.workoutActive = false
+        workoutManager?.activeWorkoutID = nil
         workoutManager?.stopTimer()
+        workoutManager?.stopExerciseTimer()
+        workoutManager?.clearCurrentSet()
         workoutManager?.stopWorkoutSession(averageEffort: averageEffort)
         repCountingManager?.stopAccelerometer()
     }
 
     func handleReachabilityChanged(_ reachable: Bool) {
+        let becameReachable = reachable && !isPhoneReachable
         isPhoneReachable = reachable
+        if becameReachable { requestState() }
     }
 }
 
@@ -195,24 +218,27 @@ final class WCSessionDelegateHelper: NSObject, WCSessionDelegate, @unchecked Sen
         self.manager = manager
     }
 
-    func send(_ message: [String: Any]) {
+    /// Returns false if the phone isn't reachable and nothing was sent.
+    @discardableResult
+    func send(_ message: [String: Any]) -> Bool {
         let session = WCSession.default
-        guard session.isReachable else { return }
+        guard session.activationState == .activated, session.isReachable else { return false }
         session.sendMessage(message, replyHandler: nil) { error in
             print("WC send error: \(error.localizedDescription)")
         }
+        return true
     }
 
     // MARK: - WCSessionDelegate
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let reachable = session.isReachable
-        let workoutActive = session.receivedApplicationContext["workoutActive"] as? Bool ?? false
+        // Latest state the phone published, even if we weren't running at the time.
+        let state = WatchSyncState(dictionary: session.receivedApplicationContext)
         Task { @MainActor [weak self] in
+            if let state { self?.manager?.apply(state) }
             self?.manager?.handleReachabilityChanged(reachable)
-            if workoutActive {
-                self?.manager?.startWorkout()
-            }
+            if reachable { self?.manager?.requestState() }
         }
     }
 
@@ -224,39 +250,22 @@ final class WCSessionDelegateHelper: NSObject, WCSessionDelegate, @unchecked Sen
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        let workoutActive = applicationContext["workoutActive"] as? Bool
+        guard let state = WatchSyncState(dictionary: applicationContext) else { return }
         Task { @MainActor [weak self] in
-            guard let workoutActive else { return }
-            if workoutActive {
-                self?.manager?.startWorkout()
-            } else {
-                self?.manager?.stopWorkout()
-            }
+            self?.manager?.apply(state)
         }
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
-        let type = message["type"] as? String
-        let totalSeconds = message["totalSeconds"] as? Int
-        let remainingSeconds = message["remainingSeconds"] as? Int
-        let recoveryHR = message["recoveryHR"] as? Int
-        let exerciseName = message["exerciseName"] as? String
-        let setNumber = message["setNumber"] as? Int
-        let totalSets = message["totalSets"] as? Int
-        let weight = message["weight"] as? Double
-        let targetReps = message["targetReps"] as? Int
-        let reps = message["reps"] as? Int
-        let isAMRAP = message["isAMRAP"] as? Bool
-        let isTimed = message["isTimed"] as? Bool
-        let setType = message["setType"] as? String
-        let msgRepCountingEnabled = message["repCountingEnabled"] as? Bool
-        let enabled = message["enabled"] as? Bool
-        let sensitivity = message["sensitivity"] as? [String: Double]
-        let tempo = message["tempo"] as? [String: Double]
+        guard let type = message["type"] as? String else { return }
 
-        guard let type else { return }
+        if let state = WatchSyncState(dictionary: message) {
+            Task { @MainActor [weak self] in
+                self?.manager?.apply(state)
+            }
+            return
+        }
 
-        // Handle calibrate separately — needs its own profileKey field
         if type == "calibrate" {
             let profileKey = message["profileKey"] as? String ?? ""
             Task { @MainActor [weak self] in
@@ -265,48 +274,10 @@ final class WCSessionDelegateHelper: NSObject, WCSessionDelegate, @unchecked Sen
             return
         }
 
-        // Handle workoutFinish with effort score
-        if type == "workoutFinish" {
-            let averageEffort = message["averageEffort"] as? Double
-            Task { @MainActor [weak self] in
-                self?.manager?.stopWorkout(averageEffort: averageEffort)
-                self?.manager?.repCountingManager?.stopAccelerometer()
-            }
-            return
-        }
-
+        let sensitivity = message["sensitivity"] as? [String: Double]
+        let tempo = message["tempo"] as? [String: Double]
         Task { @MainActor [weak self] in
-            // Update rep counting from currentSet message so it's set before handleMessage checks it
-            if let msgRepCountingEnabled {
-                self?.manager?.repCountingEnabled = msgRepCountingEnabled
-            }
-            self?.manager?.handleMessage(
-                type: type,
-                totalSeconds: totalSeconds,
-                remainingSeconds: remainingSeconds,
-                recoveryHR: recoveryHR,
-                exerciseName: exerciseName,
-                setNumber: setNumber,
-                totalSets: totalSets,
-                weight: weight,
-                targetReps: targetReps,
-                reps: reps,
-                isAMRAP: isAMRAP,
-                isTimed: isTimed,
-                setType: setType,
-                enabled: enabled,
-                sensitivity: sensitivity,
-                tempo: tempo
-            )
-        }
-    }
-
-    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        let type = userInfo["type"] as? String
-        Task { @MainActor [weak self] in
-            if type == "workoutFinish" {
-                self?.manager?.stopWorkout()
-            }
+            self?.manager?.handleMessage(type: type, sensitivity: sensitivity, tempo: tempo)
         }
     }
 }

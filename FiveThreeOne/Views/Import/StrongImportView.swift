@@ -160,6 +160,8 @@ struct StrongImportView: View {
 
                 let importRes = StrongImporter.importCSV(csvString, context: modelContext)
                 let added = StrongImporter.importAccessoryExercises(csvString, context: modelContext)
+                try? modelContext.save()
+                AppDataEvents.dataReplaced()
 
                 importResult = importRes
                 addedExercises = added

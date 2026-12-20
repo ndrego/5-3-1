@@ -6,6 +6,8 @@ import WatchKit
 @MainActor @Observable
 final class WatchWorkoutManager {
     var workoutActive = false
+    /// Phone's ID for the workout this watch session belongs to.
+    var activeWorkoutID: String?
     var currentHR: Double = 0
     var timerRunning = false
     var timerRemaining: Int = 0
@@ -18,6 +20,7 @@ final class WatchWorkoutManager {
     var onHeartRateUpdate: ((Double) -> Void)?
 
     // Current exercise context
+    var currentSetID: String = ""
     var currentExercise: String = ""
     var currentSetNumber: Int = 0
     var currentTotalSets: Int = 0
@@ -63,9 +66,7 @@ final class WatchWorkoutManager {
     func startWorkoutSession() {
         #if DEBUG && targetEnvironment(simulator)
         startSimulation()
-        return
-        #endif
-
+        #else
         // If there's already a session running, stop it first
         if let existing = sessionHelper {
             existing.stop()
@@ -76,10 +77,15 @@ final class WatchWorkoutManager {
         self.sessionHelper = helper
         helper.start()
         startHRPolling()
+        #endif
     }
 
     /// Stop the HKWorkoutSession when the workout finishes.
     func stopWorkoutSession(averageEffort: Double? = nil) {
+        #if DEBUG
+        simulationTask?.cancel()
+        simulationTask = nil
+        #endif
         hrPollTask?.cancel()
         hrPollTask = nil
         let helper = sessionHelper
@@ -107,49 +113,58 @@ final class WatchWorkoutManager {
 
     // MARK: - Rest Timer
 
-    func startTimer(seconds: Int, recoveryHR: Int?) {
-        stopTimer()
-        timerTotal = seconds
-        timerRemaining = seconds
-        recoveryTargetHR = recoveryHR
-        recovered = false
-        timerRunning = true
+    /// Wall-clock end of the running rest timer (from the phone).
+    private var restEndsAt: Date?
 
+    /// Match the phone's rest timer. `endsAt == nil` means no timer is running.
+    /// Counting down to a shared deadline keeps both devices in step even if
+    /// this app was suspended or messages arrived late.
+    func syncRestTimer(endsAt: Date?, total: Int, recoveryHR: Int?) {
+        guard let endsAt, endsAt.timeIntervalSinceNow > 0 else {
+            guard timerRunning else { return }
+            // The phone's timer ended. If ours was about to finish anyway it's a
+            // natural completion (buzz); otherwise the user skipped it (silent).
+            let naturalEnd = (restEndsAt?.timeIntervalSinceNow ?? .infinity) < 2
+            if naturalEnd { timerCompleted() } else { stopTimer() }
+            return
+        }
+        timerTotal = max(total, 1)
+        recoveryTargetHR = recoveryHR
+        if timerRunning, let current = restEndsAt, abs(current.timeIntervalSince(endsAt)) < 0.5 {
+            return  // same timer, nothing to do
+        }
+        let isNewTimer = !timerRunning
+        restEndsAt = endsAt
+        timerRemaining = Int(endsAt.timeIntervalSinceNow.rounded(.up))
+        timerRunning = true
+        if isNewTimer { recovered = false }
+
+        restTimerTask?.cancel()
         restTimerTask = Task {
-            while !Task.isCancelled && timerRemaining > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { break }
-                timerRemaining -= 1
-            }
-            if !Task.isCancelled && timerRemaining <= 0 {
-                timerCompleted()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let end = restEndsAt else { return }
+                let remaining = Int(end.timeIntervalSinceNow.rounded(.up))
+                if remaining != timerRemaining { timerRemaining = max(remaining, 0) }
+                if remaining <= 0 {
+                    timerCompleted()
+                    return
+                }
             }
         }
-    }
-
-    func adjustTimer(remaining: Int, total: Int) {
-        timerTotal = total
-        timerRemaining = remaining
     }
 
     func stopTimer() {
         restTimerTask?.cancel()
         restTimerTask = nil
+        restEndsAt = nil
         timerRunning = false
         timerRemaining = 0
         recovered = false
         recoveryTargetHR = nil
     }
 
-    /// Phone timer completed naturally — play haptic then stop.
-    func timerCompletedFromPhone() {
-        WKInterfaceDevice.current().play(.notification)
-        stopTimer()
-        onTimerCompleted?()
-    }
-
     private func timerCompleted() {
-        print("[Timer] Timer completed, playing haptic")
         WKInterfaceDevice.current().play(.notification)
         stopTimer()
         onTimerCompleted?()
@@ -165,30 +180,56 @@ final class WatchWorkoutManager {
 
     // MARK: - Exercise Context
 
-    func updateCurrentSet(exercise: String, setNumber: Int, totalSets: Int, weight: Double, targetReps: Int, isAMRAP: Bool, setType: String, isTimed: Bool = false) {
+    func updateCurrentSet(setID: String, exercise: String, setNumber: Int, totalSets: Int, setsCompleted: Int, weight: Double, targetReps: Int, isAMRAP: Bool, setType: String, isTimed: Bool) {
+        let completedMore = setsCompleted > self.setsCompleted && exercise == currentExercise
+        currentSetID = setID
         currentExercise = exercise
         currentSetNumber = setNumber
         currentTotalSets = totalSets
+        self.setsCompleted = setsCompleted
         currentWeight = weight
         currentTargetReps = targetReps
         currentIsAMRAP = isAMRAP
         currentIsTimed = isTimed
         currentSetType = setType
+        if completedMore {
+            WKInterfaceDevice.current().play(.click)
+        }
     }
 
-    func startExerciseTimer(seconds: Int) {
-        stopExerciseTimer()
-        exerciseTimerRemaining = seconds
+    func clearCurrentSet() {
+        updateCurrentSet(setID: "", exercise: "", setNumber: 0, totalSets: 0, setsCompleted: 0,
+                         weight: 0, targetReps: 0, isAMRAP: false, setType: "main", isTimed: false)
+    }
+
+    // MARK: - Exercise Timer
+
+    private var exerciseTimerEndsAt: Date?
+
+    func syncExerciseTimer(endsAt: Date?) {
+        guard let endsAt, endsAt.timeIntervalSinceNow > 0 else {
+            if exerciseTimerRunning { stopExerciseTimer() }
+            return
+        }
+        if exerciseTimerRunning, let current = exerciseTimerEndsAt, abs(current.timeIntervalSince(endsAt)) < 0.5 {
+            return
+        }
+        exerciseTimerTask?.cancel()
+        exerciseTimerEndsAt = endsAt
+        exerciseTimerRemaining = Int(endsAt.timeIntervalSinceNow.rounded(.up))
         exerciseTimerRunning = true
         exerciseTimerTask = Task {
-            while !Task.isCancelled && exerciseTimerRemaining > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { break }
-                exerciseTimerRemaining -= 1
-            }
-            if !Task.isCancelled {
-                exerciseTimerRunning = false
-                WKInterfaceDevice.current().play(.notification)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let end = exerciseTimerEndsAt else { return }
+                let remaining = Int(end.timeIntervalSinceNow.rounded(.up))
+                if remaining != exerciseTimerRemaining { exerciseTimerRemaining = max(remaining, 0) }
+                if remaining <= 0 {
+                    exerciseTimerRunning = false
+                    exerciseTimerEndsAt = nil
+                    WKInterfaceDevice.current().play(.notification)
+                    return
+                }
             }
         }
     }
@@ -196,15 +237,9 @@ final class WatchWorkoutManager {
     func stopExerciseTimer() {
         exerciseTimerTask?.cancel()
         exerciseTimerTask = nil
+        exerciseTimerEndsAt = nil
         exerciseTimerRunning = false
         exerciseTimerRemaining = 0
-    }
-
-    func markSetCompleted(exercise: String, setNumber: Int, totalSets: Int, weight: Double, reps: Int, setType: String) {
-        currentExercise = exercise
-        setsCompleted = setNumber
-        currentTotalSets = totalSets
-        WKInterfaceDevice.current().play(.click)
     }
 
     // MARK: - Computed
@@ -301,8 +336,10 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
             addEffortSample(effort: effort, builder: builder)
         }
 
-        builder.endCollection(withEnd: .now) { [weak self] success, error in
-            self?.builder?.finishWorkout { workout, error in
+        // Capture the builder itself (not self.builder, which is cleared just
+        // below) so finishWorkout actually runs and the workout is saved.
+        builder.endCollection(withEnd: .now) { _, _ in
+            builder.finishWorkout { _, error in
                 if let error {
                     print("Finish workout error: \(error)")
                 }

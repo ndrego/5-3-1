@@ -21,6 +21,14 @@ final class UserSettings {
     var repSensitivity: [String: Double]?  // Per-lift sensitivity multiplier (1.0 = default)
     var repTempo: [String: Double]?        // Per-lift min seconds between reps
     var timerSound: String?               // Timer alert sound name (nil = "Tri-tone")
+    var fiveThreeOneEnabled: Bool?        // Show 5/3/1 program UI (nil = true)
+
+    /// Whether the 5/3/1 program parts of the app (week picker, cycles,
+    /// training maxes, Program tab) are shown.
+    var isFiveThreeOneEnabled: Bool {
+        get { fiveThreeOneEnabled ?? true }
+        set { fiveThreeOneEnabled = newValue }
+    }
 
     static let defaultWarmupPercentages: [Double] = [0.40, 0.50, 0.60]
     static let defaultWarmupReps: [Int] = [5, 5, 3]

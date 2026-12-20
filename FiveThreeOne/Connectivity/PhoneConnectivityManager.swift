@@ -1,7 +1,14 @@
 import Foundation
 import WatchConnectivity
 
-/// Phone-side WatchConnectivity manager. Sends rest timer and workout state to the watch.
+/// "Done" tapped on the watch for the set it was showing.
+struct WatchCompleteSetRequest: Equatable {
+    let exerciseName: String
+    let setID: UUID?
+}
+
+/// Phone-side WatchConnectivity manager. Owns the workout state shown on the
+/// watch and pushes it as complete snapshots (see `WatchSyncState`).
 @MainActor @Observable
 final class PhoneConnectivityManager: NSObject {
     static let shared = PhoneConnectivityManager()
@@ -9,7 +16,7 @@ final class PhoneConnectivityManager: NSObject {
     var isWatchReachable = false
 
     // Watch-initiated actions (observed by TemplateWorkoutView)
-    var watchRequestedCompleteSet: String? = nil
+    var watchRequestedCompleteSet: WatchCompleteSetRequest? = nil
     var watchRequestedStopTimer = false
     var watchReportedRepCount: Int?
     var watchHeartRate: Double = 0
@@ -22,54 +29,137 @@ final class PhoneConnectivityManager: NSObject {
     var calibrationDataReceivedCount: Int = 0
 
     private var session: WCSession?
+    private var isActivated = false
+
+    /// The full state the watch should be showing. Every `send…` method below
+    /// edits this and pushes the whole snapshot (see `WatchSyncState`).
+    private(set) var watchState: WatchSyncState?
+    private var pushScheduled = false
+
+    private static let workoutIDKey = "watchSync.workoutID"
+    private static let sequenceKey = "watchSync.sequence"
 
     func activate() {
-        guard WCSession.isSupported() else { return }
+        guard !isActivated, WCSession.isSupported() else { return }
+        isActivated = true
         let session = WCSession.default
         session.delegate = self
         session.activate()
         self.session = session
     }
 
-    func sendTimerStarted(totalSeconds: Int, recoveryHR: Int?) {
-        send([
-            "type": "timerStart",
-            "totalSeconds": totalSeconds,
-            "recoveryHR": recoveryHR ?? 0
-        ])
-    }
+    // MARK: - Workout lifecycle
 
-    func sendTimerStopped() {
-        send(["type": "timerStop"])
-    }
-
-    func sendTimerCompleted() {
-        send(["type": "timerCompleted"])
-    }
-
-    func sendTimerAdjusted(remainingSeconds: Int, totalSeconds: Int) {
-        send([
-            "type": "timerAdjust",
-            "remainingSeconds": remainingSeconds,
-            "totalSeconds": totalSeconds
-        ])
-    }
-
+    /// Marks a workout as active on the watch. Idempotent: calling it again during
+    /// the same workout keeps the same workout ID (persisted, so it survives the
+    /// phone app being relaunched and the workout restored).
     func sendWorkoutStarted() {
-        send(["type": "workoutStart"])
-        updateContext(["workoutActive": true])
+        if watchState?.isActive == true { schedulePush(); return }
+        let id = UserDefaults.standard.string(forKey: Self.workoutIDKey) ?? UUID().uuidString
+        UserDefaults.standard.set(id, forKey: Self.workoutIDKey)
+        watchState = WatchSyncState(workoutID: id, isActive: true)
+        schedulePush()
     }
 
+    /// Called at app launch: if no workout is waiting to be restored, make sure
+    /// the watch is not left showing a workout from a previous run of the app.
     func clearWorkoutState() {
-        updateContext(["workoutActive": false])
+        guard watchState?.isActive != true, !ActiveWorkoutStore.hasSavedWorkout else { return }
+        endWorkout()
+    }
+
+    func sendWorkoutFinished(averageEffort: Double? = nil) {
+        endWorkout(averageEffort: averageEffort)
+    }
+
+    private func endWorkout(averageEffort: Double? = nil) {
+        let id = watchState?.workoutID
+            ?? UserDefaults.standard.string(forKey: Self.workoutIDKey)
+            ?? UUID().uuidString
+        UserDefaults.standard.removeObject(forKey: Self.workoutIDKey)
+        var state = WatchSyncState(workoutID: id, isActive: false)
+        state.averageEffort = averageEffort
+        watchState = state
+        schedulePush()
+    }
+
+    // MARK: - Current set
+
+    func sendCurrentExercise(name: String, setID: UUID? = nil, setNumber: Int, totalSets: Int, weight: Double, targetReps: Int, isAMRAP: Bool, setType: String, isTimed: Bool = false, repCountingEnabled: Bool = false) {
+        update {
+            $0.exerciseName = name
+            $0.setID = setID?.uuidString ?? ""
+            $0.setNumber = setNumber
+            $0.totalSets = totalSets
+            $0.weight = weight
+            $0.targetReps = targetReps
+            $0.isAMRAP = isAMRAP
+            $0.setType = setType
+            $0.isTimed = isTimed
+            $0.repCountingEnabled = repCountingEnabled
+        }
+    }
+
+    func sendNoCurrentSet() {
+        update {
+            $0.exerciseName = ""
+            $0.setID = ""
+            $0.setNumber = 0
+            $0.totalSets = 0
+            $0.setsCompleted = 0
+            $0.weight = 0
+            $0.targetReps = 0
+        }
+    }
+
+    func sendSetCompleted(exerciseName: String, setNumber: Int, totalSets: Int, weight: Double, reps: Int, setType: String) {
+        update {
+            $0.setsCompleted = setNumber
+            $0.totalSets = totalSets
+        }
     }
 
     func sendRepCountingEnabled(_ enabled: Bool) {
-        send(["type": "repCountingEnabled", "enabled": enabled])
+        update { $0.repCountingEnabled = enabled }
     }
 
+    // MARK: - Timers
+
+    func sendTimerStarted(totalSeconds: Int, recoveryHR: Int?) {
+        update {
+            $0.restEndsAt = Date.now.addingTimeInterval(TimeInterval(totalSeconds))
+            $0.restTotalSeconds = totalSeconds
+            $0.recoveryHR = (recoveryHR ?? 0) > 0 ? recoveryHR : nil
+        }
+    }
+
+    func sendTimerStopped() {
+        update { $0.restEndsAt = nil }
+    }
+
+    func sendTimerCompleted() {
+        update { $0.restEndsAt = nil }
+    }
+
+    func sendTimerAdjusted(remainingSeconds: Int, totalSeconds: Int) {
+        update {
+            $0.restEndsAt = Date.now.addingTimeInterval(TimeInterval(remainingSeconds))
+            $0.restTotalSeconds = totalSeconds
+        }
+    }
+
+    func sendExerciseTimerStarted(seconds: Int) {
+        update { $0.exerciseTimerEndsAt = Date.now.addingTimeInterval(TimeInterval(seconds)) }
+    }
+
+    func sendExerciseTimerStopped() {
+        update { $0.exerciseTimerEndsAt = nil }
+    }
+
+    // MARK: - One-off commands (not part of the state snapshot)
+
     func sendRepTuning(sensitivity: [String: Double], tempo: [String: Double]) {
-        send(["type": "repTuning", "sensitivity": sensitivity, "tempo": tempo])
+        sendMessage(["type": "repTuning", "sensitivity": sensitivity, "tempo": tempo])
     }
 
     private var calibrationRetryTask: Task<Void, Never>?
@@ -80,7 +170,7 @@ final class PhoneConnectivityManager: NSObject {
 
         // If reachable now, send immediately
         if session?.isReachable == true {
-            send(message)
+            sendMessage(message)
             return
         }
 
@@ -90,7 +180,7 @@ final class PhoneConnectivityManager: NSObject {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 if self.session?.isReachable == true {
-                    self.send(message)
+                    self.sendMessage(message)
                     return
                 }
             }
@@ -103,69 +193,66 @@ final class PhoneConnectivityManager: NSObject {
         calibrationRetryTask = nil
     }
 
-    func sendWorkoutFinished(averageEffort: Double? = nil) {
-        var msg: [String: Any] = ["type": "workoutFinish"]
-        if let averageEffort {
-            msg["averageEffort"] = averageEffort
+    // MARK: - Pushing state
+
+    /// Edit the active workout's state. Ignored when no workout is active, so a
+    /// stray call after the workout ended can't resurrect it on the watch.
+    private func update(_ change: (inout WatchSyncState) -> Void) {
+        guard var state = watchState, state.isActive else { return }
+        change(&state)
+        watchState = state
+        schedulePush()
+    }
+
+    /// Several edits usually happen together (current set + sets completed +
+    /// timer); coalesce them into one snapshot sent on the next main-loop turn.
+    private func schedulePush() {
+        guard !pushScheduled else { return }
+        pushScheduled = true
+        Task { @MainActor in
+            self.pushScheduled = false
+            self.pushNow()
         }
-        send(msg)
-        updateContext(["workoutActive": false])
-        // Also use transferUserInfo as guaranteed delivery in case sendMessage was dropped
-        session?.transferUserInfo(["type": "workoutFinish"])
     }
 
-    func sendSetCompleted(exerciseName: String, setNumber: Int, totalSets: Int, weight: Double, reps: Int, setType: String) {
-        send([
-            "type": "setComplete",
-            "exerciseName": exerciseName,
-            "setNumber": setNumber,
-            "totalSets": totalSets,
-            "weight": weight,
-            "reps": reps,
-            "setType": setType
-        ])
+    /// Send the current snapshot: as application context (latest value is kept
+    /// and delivered whenever the watch app next runs) and, if the watch is
+    /// reachable right now, as a live message too.
+    func pushNow() {
+        guard var state = watchState, let session, session.activationState == .activated else { return }
+        let sequence = UserDefaults.standard.integer(forKey: Self.sequenceKey) + 1
+        UserDefaults.standard.set(sequence, forKey: Self.sequenceKey)
+        state.sequence = sequence
+        state.sentAt = .now
+        watchState = state
+        let dict = state.toDictionary()
+        do {
+            try session.updateApplicationContext(dict)
+        } catch {
+            print("WC context update error: \(error.localizedDescription)")
+        }
+        if session.isReachable {
+            sendMessage(dict)
+        }
     }
 
-    func sendCurrentExercise(name: String, setNumber: Int, totalSets: Int, weight: Double, targetReps: Int, isAMRAP: Bool, setType: String, isTimed: Bool = false, repCountingEnabled: Bool = false) {
-        send([
-            "type": "currentSet",
-            "exerciseName": name,
-            "setNumber": setNumber,
-            "totalSets": totalSets,
-            "weight": weight,
-            "targetReps": targetReps,
-            "isAMRAP": isAMRAP,
-            "setType": setType,
-            "isTimed": isTimed,
-            "repCountingEnabled": repCountingEnabled
-        ])
-    }
-
-    private func send(_ message: [String: Any]) {
+    private func sendMessage(_ message: [String: Any]) {
         guard let session, session.isReachable else {
             print("WC not reachable, message dropped: \(message["type"] as? String ?? "unknown")")
             return
         }
-        session.sendMessage(message, replyHandler: nil) { error in
+        Self.send(message, on: session)
+    }
+
+    /// `nonisolated` on purpose: WCSession calls the error handler on a background
+    /// queue and the SDK does not mark it `@Sendable`. A closure written inside
+    /// this `@MainActor` class would inherit main-actor isolation and trap with a
+    /// Swift 6 runtime isolation check the first time a send failed (e.g. the
+    /// watch dropping out of range mid-workout).
+    nonisolated private static func send(_ message: [String: Any], on session: WCSession) {
+        session.sendMessage(message, replyHandler: nil, errorHandler: { error in
             print("WC send error: \(error.localizedDescription)")
-        }
-    }
-
-    func sendExerciseTimerStarted(seconds: Int) {
-        send(["type": "exerciseTimerStart", "totalSeconds": seconds])
-    }
-
-    func sendExerciseTimerStopped() {
-        send(["type": "exerciseTimerStop"])
-    }
-
-    private func updateContext(_ context: [String: Any]) {
-        guard let session else { return }
-        do {
-            try session.updateApplicationContext(context)
-        } catch {
-            print("WC context update error: \(error.localizedDescription)")
-        }
+        })
     }
 }
 
@@ -174,6 +261,7 @@ extension PhoneConnectivityManager: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor in
             isWatchReachable = reachable
+            pushNow()
         }
     }
 
@@ -186,6 +274,8 @@ extension PhoneConnectivityManager: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor in
             isWatchReachable = reachable
+            // Whatever the watch missed while out of reach, give it the full picture.
+            if reachable { pushNow() }
         }
     }
 
@@ -197,10 +287,16 @@ extension PhoneConnectivityManager: WCSessionDelegate {
         let magnitudes = message["magnitudes"] as? [Double]
         let timestamps = message["timestamps"] as? [Double]
         let completeSetExercise = message["exerciseName"] as? String
+        let completeSetID = message["setID"] as? String
         Task { @MainActor in
             switch type {
+            case "requestState":
+                self.pushNow()
             case "completeSet":
-                self.watchRequestedCompleteSet = completeSetExercise ?? ""
+                self.watchRequestedCompleteSet = WatchCompleteSetRequest(
+                    exerciseName: completeSetExercise ?? "",
+                    setID: completeSetID.flatMap(UUID.init(uuidString:))
+                )
             case "stopTimer":
                 self.watchRequestedStopTimer = true
             case "repCount":

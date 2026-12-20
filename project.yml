@@ -4,7 +4,7 @@ options:
   deploymentTarget:
     iOS: "17.0"
     watchOS: "10.0"
-  xcodeVersion: "16.0"
+  xcodeVersion: "27.0"
   generateEmptyDirectories: true
 
 settings:
@@ -60,6 +60,7 @@ targets:
           - "Preview Content"
       - path: FiveThreeOne/Preview Content
         buildPhase: sources
+      - path: Shared
     entitlements:
       path: FiveThreeOne/FiveThreeOne.entitlements
       properties:
@@ -124,6 +125,7 @@ targets:
     platform: watchOS
     sources:
       - path: FiveThreeOneWatch
+      - path: Shared
     entitlements:
       path: FiveThreeOneWatch/FiveThreeOneWatch.entitlements
       properties:

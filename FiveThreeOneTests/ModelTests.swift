@@ -1,4 +1,5 @@
 import XCTest
+import SwiftData
 @testable import FiveThreeOne
 
 final class CompletedSetTests: XCTestCase {
@@ -289,5 +290,77 @@ final class TemplateExerciseEntryTests: XCTestCase {
 
         XCTAssertEqual(weight, 40, "Previous history weight should take precedence over template default")
         XCTAssertEqual(reps, 12, "Previous history reps should take precedence over template default")
+    }
+}
+
+// MARK: - Cycle 1RM
+
+final class CycleOneRepMaxTests: XCTestCase {
+    func testStoredOneRepMaxUsedWhenConsistent() {
+        let cycle = Cycle(trainingMaxes: [Lift.squat.rawValue: 285])
+        cycle.oneRepMaxes = [Lift.squat.rawValue: 315]  // 315 × 0.9 = 283.5 → 285
+        XCTAssertEqual(cycle.oneRepMax(for: .squat, tmPercentage: 0.9), 315)
+    }
+
+    func testBackCalculatedWhenNoneStored() {
+        let cycle = Cycle(trainingMaxes: [Lift.squat.rawValue: 270])
+        XCTAssertEqual(cycle.oneRepMax(for: .squat, tmPercentage: 0.9), 300)
+    }
+
+    func testStoredIgnoredAfterTMChanged() {
+        // TM progressed (+10) since the 1RM was entered: stored 1RM is stale.
+        let cycle = Cycle(trainingMaxes: [Lift.squat.rawValue: 295])
+        cycle.oneRepMaxes = [Lift.squat.rawValue: 315]
+        XCTAssertEqual(cycle.oneRepMax(for: .squat, tmPercentage: 0.9), 328)
+    }
+}
+
+// MARK: - Batched history lookup
+
+@MainActor
+final class PreviousPerformanceHistoryTests: XCTestCase {
+    func testBatchedLookupMatchesSingleLookups() throws {
+        let container = try ModelContainer(
+            for: CompletedWorkout.self, Cycle.self, Exercise.self, WorkoutTemplate.self, UserSettings.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        for day in 0..<12 {
+            let squat = ExercisePerformance(exerciseName: "Squat", sets: [
+                CompletedSet(weight: Double(200 + day * 5), targetReps: 5, actualReps: 5, setType: .main)
+            ])
+            let curl = ExercisePerformance(exerciseName: "Curl", sets: [
+                CompletedSet(weight: Double(20 + day), targetReps: 10, actualReps: 10, setType: .accessory)
+            ])
+            let w = CompletedWorkout(
+                date: base.addingTimeInterval(Double(day) * 86_400),
+                templateName: "Squat Day", cycleNumber: 1, weekNumber: 1,
+                exercisePerformances: day % 3 == 0 ? [squat] : [squat, curl]
+            )
+            context.insert(w)
+        }
+
+        let batched = PreviousPerformanceLookup.history(for: ["Squat", "Curl", "Missing"], in: context)
+        for name in ["Squat", "Curl"] {
+            let single = PreviousPerformanceLookup.lastPerformance(exerciseName: name, in: context)
+            XCTAssertEqual(batched[name]?.last?.sets.first?.weight, single?.sets.first?.weight, name)
+            let singleRecent = PreviousPerformanceLookup.recentTopSets(exerciseName: name, in: context)
+            XCTAssertEqual(batched[name]?.recentTopSets.map(\.weight), singleRecent.map(\.weight), name)
+            XCTAssertEqual(batched[name]?.recentTopSets.map(\.date), singleRecent.map(\.date), name)
+        }
+        XCTAssertNil(batched["Missing"])
+
+        // Restricted to one template: only that template's sessions count.
+        let other = CompletedWorkout(
+            date: base.addingTimeInterval(100 * 86_400), templateName: "Reps Day", cycleNumber: 1, weekNumber: 1,
+            exercisePerformances: [ExercisePerformance(exerciseName: "Squat", sets: [
+                CompletedSet(weight: 225, targetReps: 8, actualReps: 8, setType: .accessory)
+            ])]
+        )
+        context.insert(other)
+        XCTAssertEqual(PreviousPerformanceLookup.history(for: ["Squat"], in: context)["Squat"]?.last?.sets.first?.weight, 225)
+        XCTAssertEqual(PreviousPerformanceLookup.history(for: ["Squat"], onlyTemplate: "Squat Day", in: context)["Squat"]?.last?.sets.first?.weight, 255)
+        XCTAssertNil(PreviousPerformanceLookup.history(for: ["Squat"], onlyTemplate: "Nope", in: context)["Squat"])
     }
 }

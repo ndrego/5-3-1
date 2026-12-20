@@ -24,6 +24,7 @@ struct BackupManager {
         let trainingMaxes: [String: Double]
         let variant: String
         let isComplete: Bool
+        var oneRepMaxes: [String: Double]? = nil
     }
 
     struct WorkoutBackup: Codable {
@@ -72,6 +73,7 @@ struct BackupManager {
         let repCountingEnabled: Bool?
         let repSensitivity: [String: Double]?
         let repTempo: [String: Double]?
+        var fiveThreeOneEnabled: Bool? = nil
     }
 
     // MARK: - Export
@@ -92,7 +94,8 @@ struct BackupManager {
                     startDate: c.startDate,
                     trainingMaxes: c.trainingMaxes,
                     variant: c.variant,
-                    isComplete: c.isComplete
+                    isComplete: c.isComplete,
+                    oneRepMaxes: c.oneRepMaxes
                 )
             },
             workouts: workouts.map { w in
@@ -144,7 +147,8 @@ struct BackupManager {
                     appearanceMode: s.appearanceMode,
                     repCountingEnabled: s.repCountingEnabled,
                     repSensitivity: s.repSensitivity,
-                    repTempo: s.repTempo
+                    repTempo: s.repTempo,
+                    fiveThreeOneEnabled: s.fiveThreeOneEnabled
                 )
             }
         )
@@ -194,6 +198,7 @@ struct BackupManager {
                 variant: ProgramVariant(rawValue: c.variant) ?? .standard,
                 isComplete: c.isComplete
             )
+            cycle.oneRepMaxes = c.oneRepMaxes
             context.insert(cycle)
         }
 
@@ -258,6 +263,7 @@ struct BackupManager {
             settings.repCountingEnabled = s.repCountingEnabled
             settings.repSensitivity = s.repSensitivity
             settings.repTempo = s.repTempo
+            settings.fiveThreeOneEnabled = s.fiveThreeOneEnabled
             context.insert(settings)
             settingsRestored = true
         }

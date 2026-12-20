@@ -151,9 +151,46 @@ struct TemplateEditView: View {
                                             .frame(width: 40)
                                             .textFieldStyle(.roundedBorder)
                                             .font(.caption)
+                                        Text("–")
+                                            .font(.caption)
+                                            .foregroundStyle(.tertiary)
+                                        TextField("Max", value: $entries[index].repRangeMax, format: .number)
+                                            .keyboardType(.numberPad)
+                                            .frame(width: 40)
+                                            .textFieldStyle(.roundedBorder)
+                                            .font(.caption)
+                                            .accessibilityIdentifier("rep-range-max-\(index)")
                                         Text("reps")
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
+                                    }
+                                    // Double progression: only meaningful with a rep range.
+                                    if entries[index].repRangeMax != nil {
+                                        HStack(spacing: 6) {
+                                            Text("Add")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                            TextField("5", value: $entries[index].weightIncrement, format: .number)
+                                                .keyboardType(.decimalPad)
+                                                .frame(width: 44)
+                                                .textFieldStyle(.roundedBorder)
+                                                .font(.caption)
+                                            Text("lbs when every set hits the top")
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                        if entries[index].supersetGroup == nil {
+                                            Toggle(isOn: Binding(
+                                                get: { entries[index].warmupSets ?? false },
+                                                set: { entries[index].warmupSets = $0 }
+                                            )) {
+                                                Text("Warm-up sets")
+                                                    .font(.caption)
+                                            }
+                                            .toggleStyle(.switch)
+                                            .controlSize(.mini)
+                                            .accessibilityIdentifier("warmup-toggle-\(index)")
+                                        }
                                     }
                                 }
                             }

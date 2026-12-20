@@ -67,21 +67,43 @@ final class RestTimerState {
         recoveryTargetHR = recoveryHR
         recovered = false
         isRunning = true
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if self.remainingSeconds > 0 {
-                self.remainingSeconds -= 1
-            } else {
-                self.completedNaturally = true
-                self.playAlert()
-                self.stop()
+        endDate = Date.now.addingTimeInterval(TimeInterval(seconds))
+        // Scheduled on the main run loop, so the callback runs on the main thread.
+        // assumeIsolated makes that explicit instead of touching main-actor state
+        // from a nonisolated closure (a Swift 6 data race the compiler warns about).
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.tick()
             }
         }
     }
 
+    /// Wall-clock deadline for the running timer. Counting down against a
+    /// deadline (rather than decrementing once per tick) keeps the timer correct
+    /// when the app is suspended in the background and ticks are skipped.
+    private var endDate: Date?
+
+    private func tick() {
+        guard isRunning, let endDate else { return }
+        let remaining = Int(endDate.timeIntervalSinceNow.rounded(.up))
+        if remaining > 0 {
+            if remaining != remainingSeconds { remainingSeconds = remaining }
+        } else {
+            remainingSeconds = 0
+            completedNaturally = true
+            playAlert()
+            stop()
+        }
+    }
+
+    /// Wall-clock time the timer will end, if running. Sent to the watch so both
+    /// devices count down to the same instant.
+    var deadline: Date? { isRunning ? endDate : nil }
+
     func stop() {
         timer?.invalidate()
         timer = nil
+        endDate = nil
         isRunning = false
         remainingSeconds = 0
         recovered = false
@@ -91,6 +113,9 @@ final class RestTimerState {
     func adjustTime(by delta: Int) {
         totalSeconds = max(0, totalSeconds + delta)
         remainingSeconds = max(0, remainingSeconds + delta)
+        if isRunning {
+            endDate = Date.now.addingTimeInterval(TimeInterval(remainingSeconds))
+        }
     }
 
     func checkRecovery(currentHR: Double) {

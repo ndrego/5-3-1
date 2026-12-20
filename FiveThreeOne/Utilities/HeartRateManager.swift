@@ -111,14 +111,14 @@ final class HeartRateManager {
             predicate: predicate,
             anchor: nil,
             limit: HKObjectQueryNoLimit
-        ) { _, samples, _, _, _ in
-            Task { @MainActor [weak self] in
+        ) { [weak self] _, samples, _, _, _ in
+            Task { @MainActor in
                 self?.processSamples(samples)
             }
         }
 
-        query.updateHandler = { _, samples, _, _, _ in
-            Task { @MainActor [weak self] in
+        query.updateHandler = { [weak self] _, samples, _, _, _ in
+            Task { @MainActor in
                 self?.processSamples(samples)
             }
         }

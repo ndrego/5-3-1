@@ -38,22 +38,51 @@ struct ProgramEngine {
 
     // MARK: - Warmup Sets
 
+    /// Gap kept between the heaviest warmup and the first working set when the
+    /// warmup scheme has to be scaled down.
+    static let warmupGapBelowFirstSet = 0.10
+
+    /// Warmup sets as a percentage of training max.
+    ///
+    /// Normally the scheme is used as-is (40/50/60% sits below the 65–75% first
+    /// working set). On weeks that start lighter — deload (40%) and the 1RM test
+    /// (50%) — the scheme would match or exceed the working sets, so it is scaled
+    /// down to finish `warmupGapBelowFirstSet` under the first working set.
+    /// Warmups are never lighter than `minimumWeight` (the empty bar), duplicates
+    /// are dropped, and any warmup that isn't lighter than the first working set
+    /// is removed.
     static func warmupSets(
         trainingMax: Double,
         scheme: [(percentage: Double, reps: Int)] = [(0.40, 5), (0.50, 5), (0.60, 3)],
+        firstWorkingPercentage: Double? = nil,
+        minimumWeight: Double = 0,
         roundTo: Double = 5.0
     ) -> [PlannedSet] {
-        scheme.enumerated().map { i, entry in
-            let weight = roundWeight(trainingMax * entry.percentage, to: roundTo)
-            return PlannedSet(
-                setNumber: i + 1,
+        var entries = scheme
+        var firstWorkingWeight = Double.infinity
+        if let first = firstWorkingPercentage {
+            firstWorkingWeight = roundWeight(trainingMax * first, to: roundTo)
+            if let top = scheme.map(\.percentage).max(), top > 0, top >= first {
+                let factor = max(first - warmupGapBelowFirstSet, 0) / top
+                entries = scheme.map { ($0.percentage * factor, $0.reps) }
+            }
+        }
+
+        var result: [PlannedSet] = []
+        for entry in entries {
+            let weight = max(roundWeight(trainingMax * entry.percentage, to: roundTo), minimumWeight)
+            guard weight < firstWorkingWeight else { continue }
+            guard !result.contains(where: { $0.weight == weight }) else { continue }
+            result.append(PlannedSet(
+                setNumber: result.count + 1,
                 weight: weight,
                 reps: entry.reps,
                 percentage: entry.percentage,
                 isAMRAP: false,
                 setType: .warmup
-            )
+            ))
         }
+        return result
     }
 
     // MARK: - Main Sets
@@ -199,8 +228,12 @@ struct ProgramEngine {
         variant: ProgramVariant,
         roundTo: Double = 5.0
     ) -> [PlannedSet] {
-        let warmup = warmupSets(trainingMax: trainingMax, roundTo: roundTo)
         let main = mainSets(trainingMax: trainingMax, week: week, variant: variant, roundTo: roundTo)
+        let warmup = warmupSets(
+            trainingMax: trainingMax,
+            firstWorkingPercentage: main.first?.percentage,
+            roundTo: roundTo
+        )
         let supplemental = supplementalSets(trainingMax: trainingMax, week: week, variant: variant, roundTo: roundTo)
         return warmup + main + supplemental
     }

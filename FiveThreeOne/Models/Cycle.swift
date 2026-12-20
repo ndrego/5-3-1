@@ -8,6 +8,9 @@ final class Cycle {
     var trainingMaxes: [String: Double]  // Keyed by Lift.rawValue
     var variant: String  // ProgramVariant.rawValue
     var isComplete: Bool
+    /// 1RMs the training maxes were computed from, when entered as 1RMs.
+    /// Optional so existing stores migrate without a schema version bump.
+    var oneRepMaxes: [String: Double]?
 
     init(
         number: Int = 1,
@@ -34,6 +37,19 @@ final class Cycle {
 
     func setTrainingMax(_ value: Double, for lift: Lift) {
         trainingMaxes[lift.rawValue] = value
+    }
+
+    /// The 1RM behind this lift's training max: the one the user entered if
+    /// still consistent with the TM, otherwise back-calculated as TM ÷ TM%.
+    func oneRepMax(for lift: Lift, tmPercentage: Double, roundTo: Double = 5) -> Double {
+        let tm = trainingMax(for: lift)
+        guard tm > 0 else { return 0 }
+        if let stored = oneRepMaxes?[lift.rawValue], stored > 0,
+           abs((stored * tmPercentage / roundTo).rounded() * roundTo - tm) < 0.01 {
+            return stored
+        }
+        guard tmPercentage > 0 else { return tm }
+        return (tm / tmPercentage).rounded()
     }
 
     /// Create the next cycle with auto-progressed training maxes

@@ -100,9 +100,9 @@ struct TemplateWorkoutView: View {
                 restTimer.stop()
             }
             .onChange(of: phoneConnectivity.watchRequestedCompleteSet) {
-                guard let exerciseName = phoneConnectivity.watchRequestedCompleteSet else { return }
+                guard let request = phoneConnectivity.watchRequestedCompleteSet else { return }
                 phoneConnectivity.watchRequestedCompleteSet = nil
-                completeNextSet(forExercise: exerciseName)
+                completeSetFromWatch(request)
             }
             .onChange(of: phoneConnectivity.watchReportedRepCount) {
                 guard let count = phoneConnectivity.watchReportedRepCount else { return }
@@ -110,6 +110,8 @@ struct TemplateWorkoutView: View {
                 updateCurrentSetReps(count)
             }
             .onDisappear {
+                exerciseTimerTask?.cancel()
+                exerciseTimerTask = nil
                 heartRateManager.stopMonitoring()
                 UIApplication.shared.isIdleTimerDisabled = false
             }
@@ -181,6 +183,8 @@ struct TemplateWorkoutView: View {
         }
         .confirmationDialog("Workout in Progress", isPresented: $showDiscardConfirmation) {
             Button("Discard Workout", role: .destructive) {
+                exerciseTimerTask?.cancel()
+                exerciseTimerTask = nil
                 ActiveWorkoutStore.delete()
                 UIApplication.shared.isIdleTimerDisabled = false
                 phoneConnectivity.sendWorkoutFinished()
@@ -193,7 +197,7 @@ struct TemplateWorkoutView: View {
         .confirmationDialog("Remove Exercise", isPresented: $showRemoveExerciseConfirmation) {
             Button("Remove", role: .destructive) {
                 if let idx = exerciseToRemoveIndex, idx < exerciseStates.count {
-                    withAnimation {
+                    _ = withAnimation {
                         exerciseStates.remove(at: idx)
                     }
                 }
@@ -323,7 +327,7 @@ struct TemplateWorkoutView: View {
                     supersetSection(for: group)
                         .accessibilityIdentifier("superset-group-\(group.supersetGroup ?? 0)")
                 } else if let idx = group.indices.first {
-                    exerciseSection(for: $exerciseStates[idx], index: idx)
+                    exerciseSection(for: exerciseBinding(at: idx), index: idx)
                         .accessibilityIdentifier("exercise-section-\(idx)")
                 }
             }
@@ -362,7 +366,18 @@ struct TemplateWorkoutView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            if let cycle {
+            if template.mainLifts.isEmpty {
+                // No 5/3/1 lifts: the cycle/week has no bearing on this workout.
+                if exerciseStates.contains(where: { $0.repRange != nil }) {
+                    Text("Rep ranges")
+                        .font(.title2)
+                        .fontWeight(.bold)
+                    Text("Add reps each session; add weight once every set hits the top")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            } else if let cycle {
                 Text("Cycle \(cycle.number) — Week \(week)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -396,10 +411,10 @@ struct TemplateWorkoutView: View {
                     exerciseStates[$0].supersetGroup == group && !usedIndices.contains($0)
                 }
                 for i in indices { usedIndices.insert(i) }
-                groups.append(ExerciseSectionGroup(indices: indices, supersetGroup: group))
+                groups.append(ExerciseSectionGroup(indices: indices, supersetGroup: group, anchorID: nil))
             } else {
                 usedIndices.insert(index)
-                groups.append(ExerciseSectionGroup(indices: [index], supersetGroup: nil))
+                groups.append(ExerciseSectionGroup(indices: [index], supersetGroup: nil, anchorID: exerciseStates[index].id))
             }
         }
         return groups
@@ -456,7 +471,7 @@ struct TemplateWorkoutView: View {
             }
             .font(.caption)
         } header: {
-            exerciseSectionHeader(for: $exerciseStates[index])
+            exerciseSectionHeader(for: exerciseBinding(at: index))
         }
     }
 
@@ -489,7 +504,7 @@ struct TemplateWorkoutView: View {
 
     /// Build the list of (exerciseIndex, setIndex) pairs for each round in a superset,
     /// handling sub-groups that alternate across rounds.
-    private func supersetRounds(for group: ExerciseSectionGroup) -> [[(exerciseIndex: Int, setIndex: Int)]] {
+    private func supersetRounds(for group: ExerciseSectionGroup) -> [[SupersetEntry]] {
         let states = group.indices.map { exerciseStates[$0] }
         let hasSubGroups = states.contains { $0.supersetSubGroup != nil }
 
@@ -500,7 +515,7 @@ struct TemplateWorkoutView: View {
                 group.indices.compactMap { idx in
                     let state = exerciseStates[idx]
                     guard setIndex < state.sets.count else { return nil }
-                    return (exerciseIndex: idx, setIndex: setIndex)
+                    return SupersetEntry(exerciseIndex: idx, setIndex: setIndex, setID: state.sets[setIndex].id)
                 }
             }
         }
@@ -515,7 +530,7 @@ struct TemplateWorkoutView: View {
             return (0..<maxSets).map { setIndex in
                 group.indices.compactMap { idx in
                     guard setIndex < exerciseStates[idx].sets.count else { return nil }
-                    return (exerciseIndex: idx, setIndex: setIndex)
+                    return SupersetEntry(exerciseIndex: idx, setIndex: setIndex, setID: exerciseStates[idx].sets[setIndex].id)
                 }
             }
         }
@@ -524,17 +539,17 @@ struct TemplateWorkoutView: View {
         var setCounters: [Int: Int] = [:] // exerciseIndex -> next set index
         for idx in group.indices { setCounters[idx] = 0 }
 
-        var rounds: [[(exerciseIndex: Int, setIndex: Int)]] = []
+        var rounds: [[SupersetEntry]] = []
         for round in 0..<maxSets {
             let activeKey = subGroupKeys[round % subGroupKeys.count]
             let activeIndices = group.indices.filter { exerciseStates[$0].supersetSubGroup == activeKey }
             let roundIndices = (everyRound + activeIndices).sorted()
 
-            var roundEntries: [(exerciseIndex: Int, setIndex: Int)] = []
+            var roundEntries: [SupersetEntry] = []
             for idx in roundIndices {
                 let setIdx = setCounters[idx] ?? 0
                 guard setIdx < exerciseStates[idx].sets.count else { continue }
-                roundEntries.append((exerciseIndex: idx, setIndex: setIdx))
+                roundEntries.append(SupersetEntry(exerciseIndex: idx, setIndex: setIdx, setID: exerciseStates[idx].sets[setIdx].id))
                 setCounters[idx] = setIdx + 1
             }
             if !roundEntries.isEmpty {
@@ -552,7 +567,7 @@ struct TemplateWorkoutView: View {
 
         Section {
             ForEach(Array(rounds.enumerated()), id: \.offset) { roundIdx, entries in
-                ForEach(Array(entries.enumerated()), id: \.offset) { entryIdx, entry in
+                ForEach(Array(entries.enumerated()), id: \.element.setID) { entryIdx, entry in
                     let state = exerciseStates[entry.exerciseIndex]
                     let labelOffset = group.indices.firstIndex(of: entry.exerciseIndex) ?? 0
                     supersetRow(
@@ -565,7 +580,7 @@ struct TemplateWorkoutView: View {
                     .swipeActions(edge: .trailing) {
                         if exerciseStates[entry.exerciseIndex].sets.count > 1 {
                             Button(role: .destructive) {
-                                exerciseStates[entry.exerciseIndex].sets.remove(at: entry.setIndex)
+                                exerciseBinding(at: entry.exerciseIndex).removeSet(id: entry.setID)
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
@@ -601,7 +616,6 @@ struct TemplateWorkoutView: View {
                 .accessibilityIdentifier("unlink-superset-\(group.supersetGroup ?? 0)")
             }
         } header: {
-            let firstIdx = group.indices.first!
             HStack {
                 Image(systemName: "link")
                     .font(.caption2)
@@ -630,9 +644,11 @@ struct TemplateWorkoutView: View {
     }
 
     private func supersetRow(exerciseIndex: Int, setIndex: Int, label: String, state: ExerciseState, isLastInRound: Bool) -> some View {
-        let setID = exerciseStates[exerciseIndex].sets[setIndex].id
+        let set = exerciseStates[exerciseIndex].sets[setIndex]
+        let setID = set.id
+        let setBinding = exerciseBinding(at: exerciseIndex).setBinding(id: setID, fallback: set)
         return SupersetRowView(
-            setBinding: $exerciseStates[exerciseIndex].sets[setIndex],
+            setBinding: setBinding,
             label: "\(label)\(setIndex + 1)",
             exerciseName: state.exerciseName,
             isMainLift: state.isMainLift,
@@ -642,11 +658,12 @@ struct TemplateWorkoutView: View {
             restOptions: Self.restOptions,
             restLabel: restLabel,
             onComplete: {
+                // Re-resolve by ID: indices captured at render time may be stale.
+                guard let (i, j) = locateSet(id: setID) else { return }
                 if isLastInRound {
-                    let set = exerciseStates[exerciseIndex].sets[setIndex]
-                    startRest(setRestSeconds: set.restSeconds, setType: state.isMainLift ? .main : .accessory)
+                    startRest(setRestSeconds: exerciseStates[i].sets[j].restSeconds, setType: state.isMainLift ? .main : .accessory)
                 }
-                sendNextInRound(afterExerciseIndex: exerciseIndex, setIndex: setIndex)
+                sendNextInRound(afterExerciseIndex: i, setIndex: j)
             },
             onUnmark: {
                 sendWatchContext()
@@ -654,7 +671,7 @@ struct TemplateWorkoutView: View {
             isTimerActive: activeTimerSetID == setID,
             timerSecondsRemaining: activeTimerSetID == setID ? timerSecondsRemaining : 0,
             onStartTimer: {
-                startExerciseTimer(set: $exerciseStates[exerciseIndex].sets[setIndex])
+                startExerciseTimer(set: setBinding)
             },
             onStopTimer: {
                 stopExerciseTimer()
@@ -689,6 +706,20 @@ struct TemplateWorkoutView: View {
                 Image(systemName: "link")
                     .font(.caption2)
                     .foregroundStyle(.purple)
+            }
+            if let range = state.repRange {
+                Text("\(range.lowerBound)–\(range.upperBound)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Rep range \(range.lowerBound) to \(range.upperBound)")
+            }
+            if let increase = state.weightIncrease {
+                Label("+\(increase.formatted()) lbs", systemImage: "arrow.up")
+                    .font(.caption2)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.green)
+                    .labelStyle(.titleAndIcon)
+                    .accessibilityIdentifier("weight-increase-\(state.exerciseName)")
             }
 
             Spacer()
@@ -824,17 +855,49 @@ struct TemplateWorkoutView: View {
         exerciseStates[targetIndex].supersetGroup = group
     }
 
+    // MARK: - Safe bindings
+    //
+    // Rows must not hold index-based bindings (`$exerciseStates[i].sets[j]`):
+    // when a set or exercise is deleted, SwiftUI still evaluates the old row
+    // during the removal animation (or a focused text field commits its value
+    // on blur), and a stale index traps with "index out of range" or writes
+    // into the wrong set. These bindings look the element up by ID instead.
+
+    /// Binding to the exercise currently at `index`, tracked by its ID.
+    private func exerciseBinding(at index: Int) -> Binding<ExerciseState> {
+        let fallback = exerciseStates[index]
+        let id = fallback.id
+        return Binding(
+            get: { exerciseStates.first(where: { $0.id == id }) ?? fallback },
+            set: { newValue in
+                if let i = exerciseStates.firstIndex(where: { $0.id == id }) {
+                    exerciseStates[i] = newValue
+                }
+            }
+        )
+    }
+
+    /// Current (exercise index, set index) of a set, if it still exists.
+    private func locateSet(id: UUID) -> (Int, Int)? {
+        for i in exerciseStates.indices {
+            if let j = exerciseStates[i].sets.firstIndex(where: { $0.id == id }) {
+                return (i, j)
+            }
+        }
+        return nil
+    }
+
     // MARK: - Main Lift Rows
 
     @ViewBuilder
     private func mainLiftRows(for exerciseState: Binding<ExerciseState>) -> some View {
         let state = exerciseState.wrappedValue
-        ForEach(Array(state.sets.indices), id: \.self) { index in
-            mainSetRow(for: exerciseState.sets[index], setIndex: index, state: state)
+        ForEach(Array(state.sets.enumerated()), id: \.element.id) { index, set in
+            mainSetRow(for: exerciseState.setBinding(id: set.id, fallback: set), setIndex: index, state: state)
                 .swipeActions(edge: .trailing) {
                     if state.sets.count > 1 {
                         Button(role: .destructive) {
-                            exerciseState.wrappedValue.sets.remove(at: index)
+                            exerciseState.removeSet(id: set.id)
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
@@ -1030,23 +1093,26 @@ struct TemplateWorkoutView: View {
     @ViewBuilder
     private func accessoryRows(for exerciseState: Binding<ExerciseState>) -> some View {
         let state = exerciseState.wrappedValue
-        ForEach(Array(state.sets.indices), id: \.self) { index in
+        ForEach(Array(state.sets.enumerated()), id: \.element.id) { index, set in
+            let setBinding = exerciseState.setBinding(id: set.id, fallback: set)
             accessorySetRow(
-                setNumber: index + 1,
-                set: exerciseState.sets[index],
+                setLabel: set.setType == .warmup
+                    ? "W"
+                    : "\(state.sets[...index].filter { $0.setType != .warmup }.count)",
+                set: setBinding,
                 previousSet: index < state.previousSets.count ? state.previousSets[index] : nil,
                 isBarbell: state.isBarbell,
                 isTimed: state.isTimed
             )
-            .onChange(of: exerciseState.sets[index].wrappedValue.actualReps) { oldVal, newVal in
+            .onChange(of: setBinding.wrappedValue.actualReps) { oldVal, newVal in
                 if oldVal == 0 && newVal > 0 {
-                    startRest(setRestSeconds: exerciseState.sets[index].wrappedValue.restSeconds, setType: .accessory)
+                    startRest(setRestSeconds: setBinding.wrappedValue.restSeconds, setType: .accessory)
                 }
             }
             .swipeActions(edge: .trailing) {
                 if state.sets.count > 1 {
                     Button(role: .destructive) {
-                        exerciseState.wrappedValue.sets.remove(at: index)
+                        exerciseState.removeSet(id: set.id)
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }
@@ -1056,10 +1122,10 @@ struct TemplateWorkoutView: View {
 
     }
 
-    private func accessorySetRow(setNumber: Int, set: Binding<CompletedSet>, previousSet: CompletedSet?, isBarbell: Bool = false, isTimed: Bool = false) -> some View {
+    private func accessorySetRow(setLabel: String, set: Binding<CompletedSet>, previousSet: CompletedSet?, isBarbell: Bool = false, isTimed: Bool = false) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 12) {
-                Text("\(setNumber)")
+                Text(setLabel)
                     .font(.caption)
                     .fontWeight(.bold)
                     .foregroundStyle(.secondary)
@@ -1224,6 +1290,7 @@ struct TemplateWorkoutView: View {
             let setIndex = state.sets.firstIndex(where: { $0.id == set.wrappedValue.id }) ?? 0
             phoneConnectivity.sendCurrentExercise(
                 name: state.exerciseName,
+                setID: set.wrappedValue.id,
                 setNumber: setIndex + 1,
                 totalSets: state.sets.count,
                 weight: set.wrappedValue.weight,
@@ -1412,19 +1479,21 @@ struct TemplateWorkoutView: View {
             } else if let idx = group.indices.first {
                 // Standalone exercise
                 let state = exerciseStates[idx]
-                let completedCount = state.sets.filter(\.isComplete).count
-                if completedCount < state.sets.count {
-                    sendWatchExercise(state: state, setIndex: completedCount)
+                if let next = state.sets.firstIndex(where: { !$0.isComplete }) {
+                    sendWatchExercise(state: state, setIndex: next)
                     return
                 }
             }
         }
+        // Everything is done: don't leave the watch showing the last set.
+        phoneConnectivity.sendNoCurrentSet()
     }
 
     private func sendWatchExercise(state: ExerciseState, setIndex: Int) {
         let set = state.sets[setIndex]
         phoneConnectivity.sendCurrentExercise(
             name: state.exerciseName,
+            setID: set.id,
             setNumber: setIndex + 1,
             totalSets: state.sets.count,
             weight: set.weight,
@@ -1445,13 +1514,23 @@ struct TemplateWorkoutView: View {
         )
     }
 
-    /// Complete the next incomplete set for the given exercise (triggered from watch).
-    private func completeNextSet(forExercise name: String) {
-        // Find the exercise by name and complete its next incomplete set
-        guard let i = exerciseStates.firstIndex(where: { $0.exerciseName == name }) else {
-            return
+    /// "Done" tapped on the watch. Completes exactly the set the watch was showing
+    /// (matched by set ID). If that set is already complete — the watch was
+    /// showing stale state — nothing is completed and the watch is re-synced.
+    private func completeSetFromWatch(_ request: WatchCompleteSetRequest) {
+        let location: (Int, Int)?
+        if let setID = request.setID {
+            location = exerciseStates.indices.lazy.compactMap { i in
+                exerciseStates[i].sets.firstIndex(where: { $0.id == setID }).map { (i, $0) }
+            }.first
+        } else {
+            // Older watch build without set IDs: fall back to the exercise name.
+            location = exerciseStates.firstIndex(where: { $0.exerciseName == request.exerciseName }).flatMap { i in
+                exerciseStates[i].sets.firstIndex(where: { !$0.isComplete }).map { (i, $0) }
+            }
         }
-        guard let j = exerciseStates[i].sets.firstIndex(where: { !$0.isComplete }) else {
+        guard let (i, j) = location, !exerciseStates[i].sets[j].isComplete else {
+            sendWatchContext()
             return
         }
         let setId = exerciseStates[i].sets[j].id
@@ -1530,7 +1609,8 @@ struct TemplateWorkoutView: View {
                 isUnilateral: ex.isUnilateral,
                 equipmentType: ex.equipmentType,
                 isTimed: ex.isTimed,
-                supersetSubGroup: ex.supersetSubGroup
+                supersetSubGroup: ex.supersetSubGroup,
+                repRange: template.exerciseEntries.first(where: { $0.id.uuidString == ex.id })?.repRange
             )
         }
 
@@ -1571,13 +1651,29 @@ struct TemplateWorkoutView: View {
         let allExercises = (try? modelContext.fetch(FetchDescriptor<Exercise>())) ?? []
         let exerciseByName = Dictionary(allExercises.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
 
+        let history = PreviousPerformanceLookup.history(
+            for: Set(template.exerciseEntries.map(\.exerciseName)),
+            in: modelContext
+        )
+
+        // Rep-range exercises with a starting weight progress only from earlier
+        // sessions of this same template, so the first session starts at the
+        // template's weights rather than whatever was done elsewhere (e.g. the
+        // heavier sets from an old 5/3/1-day template).
+        let progressionNames = Set(template.exerciseEntries
+            .filter { $0.repRange != nil && $0.defaultWeight != nil }
+            .map(\.exerciseName))
+        let templateHistory = progressionNames.isEmpty ? [:] : PreviousPerformanceLookup.history(
+            for: progressionNames, onlyTemplate: template.name, in: modelContext
+        )
+
         exerciseStates = template.exerciseEntries
             .sorted(by: { $0.sortOrder < $1.sortOrder })
             .map { entry in
-                let previous = PreviousPerformanceLookup.lastPerformance(
-                    exerciseName: entry.exerciseName,
-                    in: modelContext
-                )
+                let previous = history[entry.exerciseName]?.last
+                let progressionPrevious = progressionNames.contains(entry.exerciseName)
+                    ? templateHistory[entry.exerciseName]?.last
+                    : previous
 
                 let unilateral = exerciseByName[entry.exerciseName]?.isUnilateral ?? false
 
@@ -1602,12 +1698,15 @@ struct TemplateWorkoutView: View {
                 if let lift = entry.lift, let cycle {
                     let tm = cycle.trainingMax(for: lift)
                     let warmupScheme = userSettings?.warmupScheme ?? [(0.40, 5), (0.50, 5), (0.60, 3)]
-                    let warmupPlanned = ProgramEngine.warmupSets(
-                        trainingMax: tm, scheme: warmupScheme, roundTo: roundTo
-                    )
                     let mainPlanned = ProgramEngine.mainSets(
                         trainingMax: tm, week: week,
                         variant: cycle.programVariant, roundTo: roundTo
+                    )
+                    let warmupPlanned = ProgramEngine.warmupSets(
+                        trainingMax: tm, scheme: warmupScheme,
+                        firstWorkingPercentage: mainPlanned.first?.percentage,
+                        minimumWeight: barWeight,
+                        roundTo: roundTo
                     )
                     let suppPlanned = ProgramEngine.supplementalSets(
                         trainingMax: tm, week: week,
@@ -1626,6 +1725,33 @@ struct TemplateWorkoutView: View {
                         set.restSeconds = entry.defaultRestSeconds
                         return set
                     }
+                } else if let range = entry.repRange, !timed {
+                    // Double progression: weights/reps come from last time.
+                    let plan = DoubleProgression.plan(
+                        previous: progressionPrevious?.sets ?? [],
+                        setCount: entry.defaultSets ?? 3,
+                        repRange: range,
+                        increment: entry.weightIncrement ?? DoubleProgression.defaultIncrement,
+                        defaultWeight: entry.defaultWeight
+                    )
+                    state.repRange = range
+                    state.weightIncrease = plan.weightIncrease
+                    let working = plan.sets.map { planned in
+                        var set = CompletedSet(weight: planned.weight, targetReps: planned.reps, setType: .accessory)
+                        set.restSeconds = entry.defaultRestSeconds
+                        return set
+                    }
+                    var warmups: [CompletedSet] = []
+                    if entry.warmupSets == true, entry.supersetGroup == nil, let first = plan.sets.first {
+                        warmups = DoubleProgression.warmupSets(
+                            workingWeight: first.weight, minimumWeight: barWeight, roundTo: roundTo
+                        ).map { planned in
+                            var set = CompletedSet(weight: planned.weight, targetReps: planned.reps, setType: .warmup)
+                            set.restSeconds = 60
+                            return set
+                        }
+                    }
+                    state.sets = warmups + working
                 } else {
                     let defaultTarget = timed ? 30 : 10
                     let templateSets = entry.defaultSets
@@ -1651,10 +1777,7 @@ struct TemplateWorkoutView: View {
                 }
 
                 // Load recent weights for sparkline
-                state.recentWeights = PreviousPerformanceLookup.recentTopSets(
-                    exerciseName: entry.exerciseName,
-                    in: modelContext
-                )
+                state.recentWeights = history[entry.exerciseName]?.recentTopSets ?? []
 
                 return state
             }
@@ -1707,7 +1830,15 @@ struct TemplateWorkoutView: View {
             estimatedCalories: calories
         )
         modelContext.insert(workout)
-        ActiveWorkoutStore.delete()
+        // Commit now rather than relying on autosave: the recovery file is
+        // deleted next, so an untimely crash would otherwise lose the workout.
+        do {
+            try modelContext.save()
+            ActiveWorkoutStore.delete()
+        } catch {
+            print("[Workout] Save failed, keeping recovery file: \(error)")
+        }
+        exerciseTimerTask?.cancel()
         restTimer.stop()
         heartRateManager.stopMonitoring()
         UIApplication.shared.isIdleTimerDisabled = false
@@ -1791,7 +1922,8 @@ struct TemplateWorkoutView: View {
                     break
                 }
             }
-            if hasWeightOrRepChange {
+            // Rep-range exercises change every session by design; not a template change.
+            if hasWeightOrRepChange && state.repRange == nil {
                 changes.exercisesWithNewValues.append(state.exerciseName)
             }
         }
@@ -1801,7 +1933,7 @@ struct TemplateWorkoutView: View {
             guard originalEntries.contains(where: { $0.exerciseName == state.exerciseName }) else { continue }
             let originalEntry = originalEntries.first(where: { $0.exerciseName == state.exerciseName })!
             let originalCount = originalEntry.defaultSets ?? state.previousSets.count
-            let current = state.sets.count
+            let current = state.sets.filter { $0.setType != .warmup }.count
             if current != originalCount && (originalCount > 0 || current != 3) {
                 changes.setCountChanged = true
             }
@@ -1915,10 +2047,43 @@ struct ExerciseState: Identifiable {
     var equipmentType: String = "barbell"
     var isTimed: Bool = false
     var supersetSubGroup: Int? = nil
+    /// Double-progression rep range, if the template gives one.
+    var repRange: ClosedRange<Int>? = nil
+    /// Weight added this session because last time topped out the range.
+    var weightIncrease: Double? = nil
 
     var isMainLift: Bool { mainLift != nil }
     var isBarbell: Bool { equipmentType == "barbell" }
     var lift: Lift? { mainLift.flatMap { Lift(rawValue: $0) } }
+}
+
+extension Binding where Value == ExerciseState {
+    /// Binding to one set, found by ID on every access (see "Safe bindings").
+    func setBinding(id: UUID, fallback: CompletedSet) -> Binding<CompletedSet> {
+        Binding<CompletedSet>(
+            get: { wrappedValue.sets.first(where: { $0.id == id }) ?? fallback },
+            set: { newValue in
+                if let i = wrappedValue.sets.firstIndex(where: { $0.id == id }) {
+                    wrappedValue.sets[i] = newValue
+                }
+            }
+        )
+    }
+
+    /// Delete a set by ID, keeping the parallel `plannedSets` labels aligned.
+    func removeSet(id: UUID) {
+        guard let i = wrappedValue.sets.firstIndex(where: { $0.id == id }) else { return }
+        wrappedValue.sets.remove(at: i)
+        if i < wrappedValue.plannedSets.count {
+            wrappedValue.plannedSets.remove(at: i)
+        }
+    }
+}
+
+struct SupersetEntry {
+    let exerciseIndex: Int
+    let setIndex: Int
+    let setID: UUID
 }
 
 // MARK: - Exercise Section Group
@@ -1933,10 +2098,13 @@ struct ExerciseSectionGroup: Identifiable {
         if let supersetGroup {
             return "superset-\(supersetGroup)"
         }
-        return "solo-\(indices.first ?? 0)"
+        return "solo-\(anchorID?.uuidString ?? "\(indices.first ?? 0)")"
     }
     let indices: [Int]
     let supersetGroup: Int?
+    /// ID of the (single) exercise, so a section keeps its identity when an
+    /// earlier exercise is removed and the indices shift.
+    let anchorID: UUID?
 }
 
 // MARK: - Template Changes

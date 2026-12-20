@@ -133,6 +133,8 @@ struct BackupRestoreView: View {
         do {
             let data = try Data(contentsOf: url)
             let result = try BackupManager.restoreData(from: data, context: modelContext)
+            try modelContext.save()
+            AppDataEvents.dataReplaced()
             statusMessage = "Restored \(result.workouts) workouts, \(result.cycles) cycles, \(result.exercises) exercises."
             isError = false
         } catch {

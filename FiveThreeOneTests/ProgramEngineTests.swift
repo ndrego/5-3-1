@@ -68,6 +68,55 @@ final class ProgramEngineTests: XCTestCase {
 
     // MARK: - Main Sets: Standard Variant
 
+    // MARK: - Warmups relative to the first working set
+
+    func testWarmupSets_NormalWeeks_Unchanged() {
+        // Weeks 1-3 start at 65/70/75%, above the 60% top warmup: no change.
+        for week in 1...3 {
+            let first = ProgramEngine.mainSets(trainingMax: 200, week: week).first!
+            let sets = ProgramEngine.warmupSets(trainingMax: 200, firstWorkingPercentage: first.percentage, roundTo: 5)
+            XCTAssertEqual(sets.map(\.weight), [80, 100, 120], "week \(week)")
+        }
+    }
+
+    func testWarmupSets_Deload_StayBelowFirstWorkingSet() {
+        // Deload starts at 40%, the same as the default first warmup.
+        let main = ProgramEngine.mainSets(trainingMax: 300, week: 4)
+        let sets = ProgramEngine.warmupSets(
+            trainingMax: 300, firstWorkingPercentage: main[0].percentage, minimumWeight: 45, roundTo: 5
+        )
+        XCTAssertFalse(sets.isEmpty)
+        XCTAssertTrue(sets.allSatisfy { $0.weight < main[0].weight }, "\(sets.map(\.weight)) vs \(main[0].weight)")
+        XCTAssertEqual(sets.map(\.weight), sets.map(\.weight).sorted(), "warmups should ramp up")
+        XCTAssertEqual(sets.map(\.weight), [60, 75, 90])
+        XCTAssertEqual(sets.map(\.setNumber), [1, 2, 3])
+    }
+
+    func testWarmupSets_1RMTestWeek_StayBelowFirstWorkingSet() {
+        let main = ProgramEngine.mainSets(trainingMax: 300, week: 6)
+        let sets = ProgramEngine.warmupSets(
+            trainingMax: 300, firstWorkingPercentage: main[0].percentage, minimumWeight: 45, roundTo: 5
+        )
+        XCTAssertTrue(sets.allSatisfy { $0.weight < main[0].weight })
+    }
+
+    func testWarmupSets_LightLift_ClampedToBarAndDeduplicated() {
+        // OHP TM 100, deload: first working set 40 lbs is below the bar.
+        let sets = ProgramEngine.warmupSets(
+            trainingMax: 100, firstWorkingPercentage: 0.40, minimumWeight: 45, roundTo: 5
+        )
+        XCTAssertTrue(sets.isEmpty, "no warmup can be lighter than the bar yet below the first set")
+    }
+
+    func testWarmupSets_DeloadLowTM_BarOnlyOnce() {
+        // TM 200 deload: first set 80. Scaled warmups 40/50/60 -> bar(45), 50, 60.
+        let sets = ProgramEngine.warmupSets(
+            trainingMax: 200, firstWorkingPercentage: 0.40, minimumWeight: 45, roundTo: 5
+        )
+        XCTAssertEqual(sets.map(\.weight), [45, 50, 60])
+        XCTAssertEqual(Set(sets.map(\.weight)).count, sets.count)
+    }
+
     func testMainSets_Standard_Week1() {
         let sets = ProgramEngine.mainSets(trainingMax: 200, week: 1, variant: .standard, roundTo: 5.0)
         XCTAssertEqual(sets.count, 3)

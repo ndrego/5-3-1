@@ -5,6 +5,7 @@ struct WatchHomeView: View {
     var workoutManager: WatchWorkoutManager
     var repCountingManager: RepCountingManager
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -22,6 +23,10 @@ struct WatchHomeView: View {
         .opacity(isLuminanceReduced ? 0.6 : 1.0)
         .task {
             await workoutManager.requestHRAuthorization()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Coming back to the foreground: catch up with the phone.
+            if phase == .active { connectivity.requestState() }
         }
     }
 
@@ -81,7 +86,17 @@ struct WatchHomeView: View {
             Text("531")
                 .font(.headline)
 
-            if connectivity.isPhoneReachable {
+            if connectivity.phoneWorkoutAvailable {
+                Text("Workout in progress on iPhone")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Resume") {
+                    connectivity.resumePhoneWorkout()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.blue)
+            } else if connectivity.isPhoneReachable {
                 Text("Connected")
                     .font(.caption2)
                     .foregroundStyle(.green)
@@ -346,10 +361,7 @@ struct WatchHomeView: View {
                 .font(.headline)
 
             Button(role: .destructive) {
-                workoutManager.workoutActive = false
-                workoutManager.stopTimer()
-                workoutManager.stopWorkoutSession()
-                connectivity.sendStopTimer()
+                connectivity.endWorkoutFromWatch()
             } label: {
                 Label("End", systemImage: "xmark.circle.fill")
             }

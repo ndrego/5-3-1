@@ -33,6 +33,11 @@ enum ActiveWorkoutStore {
         }
     }
 
+    /// Whether a workout is saved and waiting to be restored.
+    static var hasSavedWorkout: Bool {
+        FileManager.default.fileExists(atPath: fileURL.path)
+    }
+
     /// Delete the recovery file (called after successful save or discard).
     static func delete() {
         try? FileManager.default.removeItem(at: fileURL)

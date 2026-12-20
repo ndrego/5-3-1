@@ -127,7 +127,8 @@ struct SettingsView: View {
                         }
                     }
 
-                    Section("Warmup Sets") {
+                    if s.isFiveThreeOneEnabled {
+                    Section("5/3/1 Warmup Sets") {
                         ForEach(Array(s.effectiveWarmupPercentages.indices), id: \.self) { i in
                             HStack {
                                 Text("Set \(i + 1)")
@@ -166,6 +167,7 @@ struct SettingsView: View {
                                 .font(.subheadline)
                         }
                     }
+                    }
 
                     Section("Appearance") {
                         Picker("Theme", selection: Binding(
@@ -203,7 +205,15 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Program") {
+                Section {
+                    if let s = userSettings {
+                        Toggle("5/3/1 Program", isOn: Binding(
+                            get: { s.isFiveThreeOneEnabled },
+                            set: { s.isFiveThreeOneEnabled = $0 }
+                        ))
+                        .accessibilityIdentifier("toggle-531")
+                    }
+                    if userSettings?.isFiveThreeOneEnabled ?? true {
                     if let cycle = currentCycle {
                         HStack {
                             Text("Current Cycle")
@@ -223,6 +233,10 @@ struct SettingsView: View {
                             HStack {
                                 Text(lift.displayName)
                                 Spacer()
+                                Text("1RM \(Int(cycle.oneRepMax(for: lift, tmPercentage: tmPct)))")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .monospacedDigit()
                                 Text("TM \(Int(tm))")
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
@@ -240,6 +254,11 @@ struct SettingsView: View {
                     Button("Start New Cycle") {
                         showingNewCycleSheet = true
                     }
+                    }
+                } header: {
+                    Text("Program")
+                } footer: {
+                    Text("Turn off to hide the week picker, cycles, training maxes and the Program tab while you use other templates. Your 5/3/1 data is kept.")
                 }
 
                 Section("Data") {
