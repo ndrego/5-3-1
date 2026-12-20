@@ -78,6 +78,7 @@ final class UserSettings {
     }
 
     func roundWeight(_ weight: Double) -> Double {
-        (weight / roundTo).rounded() * roundTo
+        guard roundTo.isFinite, roundTo > 0 else { return weight.rounded() }
+        return (weight / roundTo).rounded() * roundTo
     }
 }

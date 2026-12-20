@@ -252,7 +252,9 @@ struct ProgramEngine {
     }
 
     private static func roundWeight(_ weight: Double, to nearest: Double) -> Double {
-        (weight / nearest).rounded() * nearest
+        // A zero/invalid step (bad settings) would give NaN, which traps when shown as Int.
+        guard nearest.isFinite, nearest > 0 else { return weight.rounded() }
+        return (weight / nearest).rounded() * nearest
     }
 
     /// Week display string

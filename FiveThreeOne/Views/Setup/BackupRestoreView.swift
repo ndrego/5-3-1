@@ -138,7 +138,10 @@ struct BackupRestoreView: View {
             statusMessage = "Restored \(result.workouts) workouts, \(result.cycles) cycles, \(result.exercises) exercises."
             isError = false
         } catch {
-            statusMessage = "Restore failed: \(error.localizedDescription)"
+            // Undo any deletes/inserts already made, so a failed restore can't
+            // be autosaved half-done later.
+            modelContext.rollback()
+            statusMessage = "Restore failed, nothing was changed: \(error.localizedDescription)"
             isError = true
         }
     }

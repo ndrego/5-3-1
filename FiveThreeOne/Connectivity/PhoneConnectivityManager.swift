@@ -29,6 +29,22 @@ final class PhoneConnectivityManager: NSObject {
     /// goes over HealthKit's channel (see MirroredWorkoutReceiver).
     var isMirrored = false
     private var lastMirroredHeartRateAt: Date?
+    /// Active energy (kcal) the watch's workout has measured so far — Apple's
+    /// own estimate, the same number Fitness shows.
+    private(set) var watchActiveEnergy: Double = 0
+
+    /// The watch ran a HealthKit workout session for the current workout, so the
+    /// watch saves it to Health and the phone must not save a second copy.
+    var watchRecordedWorkout: Bool {
+        guard let id = watchState?.workoutID else { return false }
+        return UserDefaults.standard.string(forKey: Self.watchRecordedKey) == id
+    }
+    private static let watchRecordedKey = "watchSync.watchRecordedWorkoutID"
+
+    private func markWatchRecording() {
+        guard let id = watchState?.workoutID, watchState?.isActive == true else { return }
+        UserDefaults.standard.set(id, forKey: Self.watchRecordedKey)
+    }
 
     // Calibration data received from watch
     var calibrationProfileKey: String?
@@ -51,6 +67,7 @@ final class PhoneConnectivityManager: NSObject {
     /// readings, the WatchConnectivity copies are ignored so the two don't interleave.
     func receiveHeartRate(_ bpm: Double, viaMirror: Bool) {
         guard bpm > 0 else { return }
+        markWatchRecording()
         if viaMirror {
             lastMirroredHeartRateAt = .now
         } else if let last = lastMirroredHeartRateAt, Date.now.timeIntervalSince(last) < 15 {
@@ -63,6 +80,7 @@ final class PhoneConnectivityManager: NSObject {
     func setMirroring(_ active: Bool) {
         isMirrored = active
         if active {
+            markWatchRecording()
             // New channel: give the watch the full picture over it.
             pushNow()
         } else {
@@ -86,9 +104,16 @@ final class PhoneConnectivityManager: NSObject {
     /// phone app being relaunched and the workout restored).
     func sendWorkoutStarted() {
         if watchState?.isActive == true { schedulePush(); return }
-        let id = UserDefaults.standard.string(forKey: Self.workoutIDKey) ?? UUID().uuidString
+        let restored = UserDefaults.standard.string(forKey: Self.workoutIDKey)
+        let id = restored ?? UUID().uuidString
         UserDefaults.standard.set(id, forKey: Self.workoutIDKey)
         watchState = WatchSyncState(workoutID: id, isActive: true)
+        if restored == nil {
+            // A new workout: open the watch app and start its session, even if
+            // the app isn't running on the watch.
+            watchActiveEnergy = 0
+            MirroredWorkoutReceiver.shared.launchWatchApp()
+        }
         schedulePush()
     }
 
@@ -250,6 +275,8 @@ final class PhoneConnectivityManager: NSObject {
     /// and delivered whenever the watch app next runs) and, if the watch is
     /// reachable right now, as a live message too.
     func pushNow() {
+        // The Lock Screen Live Activity shows the same state, watch or not.
+        WorkoutLiveActivity.sync(watchState)
         guard var state = watchState, let session, session.activationState == .activated else { return }
         let sequence = UserDefaults.standard.integer(forKey: Self.sequenceKey) + 1
         UserDefaults.standard.set(sequence, forKey: Self.sequenceKey)
@@ -344,8 +371,14 @@ extension PhoneConnectivityManager {
         let completeSetExercise = message["exerciseName"] as? String
         let completeSetID = message["setID"] as? String
         let build = message["build"] as? String
+        let kcal = message["kcal"] as? Double
         Task { @MainActor in
             let manager = PhoneConnectivityManager.shared
+            if type == "activeEnergy", let kcal, kcal.isFinite, kcal >= 0 {
+                manager.watchActiveEnergy = kcal
+                manager.markWatchRecording()
+                return
+            }
             manager.handle(type: type, repCount: repCount, bpm: bpm, viaMirror: viaMirror,
                            profileKey: profileKey, magnitudes: magnitudes, timestamps: timestamps,
                            completeSetExercise: completeSetExercise, completeSetID: completeSetID, build: build)

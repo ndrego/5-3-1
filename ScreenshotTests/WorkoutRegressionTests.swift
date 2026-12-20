@@ -162,6 +162,45 @@ final class WorkoutRegressionTests: XCTestCase {
         cancelActiveWorkout()
     }
 
+    /// Regression: doing exercises out of order (machine taken) left the watch
+    /// showing the skipped exercise's next set instead of the one being done.
+    func testWatchFollowsExerciseDoneOutOfOrder() {
+        navigateToWorkoutView()
+        startWorkout()
+
+        let watchExercise = app.staticTexts["watch-current-exercise"]
+        XCTAssertTrue(watchExercise.waitForExistence(timeout: 5))
+        var first = watchExercise.label
+        for _ in 0..<10 where first.isEmpty {
+            Thread.sleep(forTimeInterval: 0.5)
+            first = watchExercise.label
+        }
+        XCTAssertFalse(first.isEmpty, "Watch should be showing the first exercise")
+
+        // Complete a set of the second exercise, skipping the first. (Rows take
+        // their section's identifier; the complete button is the "Selected" one.)
+        let secondExerciseSet = app.buttons.matching(identifier: "exercise-section-1")
+            .matching(NSPredicate(format: "label == %@", "Selected")).firstMatch
+        // Bring it to mid-screen: near the bottom it sits under the workout's
+        // bottom bar, which would take the tap.
+        let screenHeight = app.windows.firstMatch.frame.height
+        for _ in 0..<8 where !secondExerciseSet.exists || secondExerciseSet.frame.midY > screenHeight * 0.6 {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(secondExerciseSet.isHittable, "Second exercise's set should be reachable")
+        secondExerciseSet.tap()
+
+        var now = watchExercise.label
+        for _ in 0..<10 where now == first {
+            Thread.sleep(forTimeInterval: 0.5)
+            now = watchExercise.label
+        }
+        XCTAssertNotEqual(now, first, "Watch should follow the exercise just done, not the skipped one")
+        XCTAssertFalse(now.isEmpty)
+
+        cancelActiveWorkout()
+    }
+
     /// Regression: Completing a set then scrolling away and back would reset it.
     func testSetCompletion_PersistsAfterScrolling() {
         navigateToWorkoutView()

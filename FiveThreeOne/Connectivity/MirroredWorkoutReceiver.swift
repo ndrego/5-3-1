@@ -24,6 +24,19 @@ final class MirroredWorkoutReceiver: NSObject, HKWorkoutSessionDelegate, @unchec
         }
     }
 
+    /// Launch the watch app in the background with a strength workout so it
+    /// starts its session (heart rate, calories, mirroring) without the user
+    /// opening it.
+    func launchWatchApp() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        let config = HKWorkoutConfiguration()
+        config.activityType = .traditionalStrengthTraining
+        config.locationType = .indoor
+        healthStore.startWatchApp(with: config) { _, error in
+            if let error { print("[Mirror] couldn't launch watch app: \(error.localizedDescription)") }
+        }
+    }
+
     private func adopt(_ session: HKWorkoutSession) {
         session.delegate = self
         lock.lock()

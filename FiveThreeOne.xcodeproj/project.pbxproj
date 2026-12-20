@@ -15,6 +15,7 @@
 		124A2D3D7686280E9FFDB46E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA08E42318BE8236610E842 /* SettingsView.swift */; };
 		1364187D2F741593678B9593 /* TemplateWorkoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B7F9A62FFCF57FFB69585E /* TemplateWorkoutView.swift */; };
 		14AB025B40E12F9C82A88F8D /* PlateCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC8F1B0D58A83BE9D0837FD /* PlateCalculatorTests.swift */; };
+		1B7C91B1ED203BED8CA63EB3 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = E72460E625696655C2ECCE8E /* WorkoutLiveActivity.swift */; };
 		1BC84B39E602BBF31554AF8B /* WorkoutRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B6D936CA319A958A6E37604 /* WorkoutRegressionTests.swift */; };
 		20DF4150B0B1E7BBCD1C7565 /* PreviewData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CB2E2E170599DCA54721387 /* PreviewData.swift */; };
 		21B486FDE395F6820E214A98 /* PlateCalculator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BE467A519D792ED441F742E /* PlateCalculator.swift */; };
@@ -23,6 +24,7 @@
 		29A582EAE6A0853AD03A3F06 /* WatchConnectivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = E40E82BFB0327F6EAF318C1A /* WatchConnectivityManager.swift */; };
 		2C8579C905B99A76D513AE9E /* TemplateListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7CF49725EDCFA52F8B30B6D /* TemplateListView.swift */; };
 		3A49BC7591A92ACE6AB9128D /* LiftSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C8617DEC3D016FB142EDC14 /* LiftSparklineView.swift */; };
+		43848E0A5C2989A5184AFFA9 /* FiveThreeOneWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F62567906A774171C507096B /* FiveThreeOneWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		43FC0A74596CFFC120F0EB4D /* FiveThreeOneWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 7A653AE9EF84C01A0206343E /* FiveThreeOneWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		48BDBA5AC83282EB019B791D /* ProgramEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 810DDFCD0FAC14BD2A4D1B1E /* ProgramEngineTests.swift */; };
 		49C4EAFFB2A489D84C16661C /* UserSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32D7695B5AD6606F0A852EB2 /* UserSettings.swift */; };
@@ -32,10 +34,12 @@
 		54015AAAD061F5F3D5D2FB6B /* DemoDataSeeder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2173EE38B16F9B9F345C5575 /* DemoDataSeeder.swift */; };
 		576014CA9B11D22C2CDE2E7A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 127668896D621C1033626435 /* PrivacyInfo.xcprivacy */; };
 		59EB69284177B9DC311F8D9B /* MirrorMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892BCE4276710F266C43128C /* MirrorMessage.swift */; };
+		5A2BC72C607D8CEA6127AAE3 /* DataSafetyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 031B475D482AC4566B879512 /* DataSafetyTests.swift */; };
 		5BC12CDBFFD67BDA353D9E2E /* PreviousPerformanceLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B16D82D7CF0F5A99A88CAB /* PreviousPerformanceLookup.swift */; };
 		612FE433F6370ABF0BBD2DFF /* ExercisePerformance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C50280FC64462F470CE51B2 /* ExercisePerformance.swift */; };
 		638FA20DBBB520F0BFEA6F83 /* WatchSyncStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9851D3BD28B84CB9438A5DD3 /* WatchSyncStateTests.swift */; };
 		6F2CCEC4D5F32C887FDDC8C8 /* FiveThreeOneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE577FD8B1B84EDB075AAB8C /* FiveThreeOneApp.swift */; };
+		75F751C84404A0FAC4296756 /* SchemaVersions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B3B113F7607A2B0C94E4AE /* SchemaVersions.swift */; };
 		7AB777F4E8CFAD87E7A1ECFB /* StrongImporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A31DEC411CA5C39A679562 /* StrongImporterTests.swift */; };
 		7B9B49987EA31CDF85E034E2 /* PhoneConnectivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08369B15D0D20319E0EACBFC /* PhoneConnectivityManager.swift */; };
 		7DF41D7559FBD0BE6D967BB8 /* CompletedWorkout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DED8FCDBE3E01F5CAC0F6B0F /* CompletedWorkout.swift */; };
@@ -56,16 +60,20 @@
 		B245D2120CA15A96A4DB5795 /* MirroredWorkoutReceiver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7570C3B2A70603C0528051D4 /* MirroredWorkoutReceiver.swift */; };
 		B515AC7C0CD0C80222830CBC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A355D24994B7E9A96EDE7096 /* Assets.xcassets */; };
 		BBA38C7EE05EC8664FF47217 /* RepCountingTuningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DF015D31FA895B8919C7274 /* RepCountingTuningView.swift */; };
+		BBEF1E487EEACBFB26A68956 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B665FE0F65114A0C1FCE22A /* WorkoutActivityAttributes.swift */; };
 		BD61C6B12D1AC7591CF61E82 /* MirrorMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 892BCE4276710F266C43128C /* MirrorMessage.swift */; };
 		BD8182A6624B59B9C775F6F8 /* MirrorMessageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD17C98C6E89074105F937E /* MirrorMessageTests.swift */; };
 		C1501E9122F83DE02F9B279B /* WatchSyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF0BD9CE560C55BCABD8C042 /* WatchSyncState.swift */; };
+		C77114E274B017E0FEA73920 /* WorkoutActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B665FE0F65114A0C1FCE22A /* WorkoutActivityAttributes.swift */; };
 		CA809755049932FFEE73DBA0 /* DoubleProgressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2772A2D86A4000E388B25BB /* DoubleProgressionTests.swift */; };
+		CD0BE5A08FFED8C92A97C0FA /* RestEndNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD2606E2194F7F9A553B507C /* RestEndNotification.swift */; };
 		CDA494DD690C481E8A4B6DBD /* ProgramVariant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B9F5B0A48B730B51F34F609 /* ProgramVariant.swift */; };
 		CE817501D00DE6F4CC7EFFB8 /* ActiveWorkoutStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB7ACF42DAF3418AFE41730 /* ActiveWorkoutStore.swift */; };
 		D0E5048E00A903C81B8F2832 /* CompletedSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEFA3CACFC1833116B49A3DE /* CompletedSet.swift */; };
 		D27D2A53670319676C0BDA70 /* TemplateEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 452048773705C2BF75CC773C /* TemplateEditView.swift */; };
 		D3C15F1B5A6F483D609D28B8 /* WorkoutTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3393FE9AF129A9031A0F141 /* WorkoutTemplate.swift */; };
 		D45075E0FA1E1EF30A772030 /* Lift.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EA6814D61250E9F23592DD /* Lift.swift */; };
+		DFA1F7240120DFDD25A99687 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53C56AB84C9D6355B816E533 /* WorkoutLiveActivity.swift */; };
 		E10352AA8E055B194DC6D6AB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9150FB2613AAB2AEF582064B /* PrivacyInfo.xcprivacy */; };
 		E1947AFE20FF257A786667AD /* RestTimerStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB091E550EC4CC901CF04855 /* RestTimerStateTests.swift */; };
 		E6DE8A1C5F83EBA22F1D4136 /* UIRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCAAC74C86F9F7DE1501D1D7 /* UIRegressionTests.swift */; };
@@ -96,6 +104,13 @@
 			remoteGlobalIDString = 4553201F6F8826AF2EA50545;
 			remoteInfo = FiveThreeOneWatch;
 		};
+		87CB97FC5B9F609104AE18EE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D40AE766716C699F67766868 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 012854F98A48FB9290103DF8;
+			remoteInfo = FiveThreeOneWidgets;
+		};
 		CEBBA0D8C27E609EFB8D9D0F /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = D40AE766716C699F67766868 /* Project object */;
@@ -106,6 +121,17 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		3A133131154926538073D3D4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				43848E0A5C2989A5184AFFA9 /* FiveThreeOneWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EFF9DCCF2189C7D326B68A60 /* Embed Watch Content */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -122,6 +148,7 @@
 /* Begin PBXFileReference section */
 		00B16D82D7CF0F5A99A88CAB /* PreviousPerformanceLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviousPerformanceLookup.swift; sourceTree = "<group>"; };
 		0247C0C120E576E7E0290C60 /* Cycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Cycle.swift; sourceTree = "<group>"; };
+		031B475D482AC4566B879512 /* DataSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSafetyTests.swift; sourceTree = "<group>"; };
 		08369B15D0D20319E0EACBFC /* PhoneConnectivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneConnectivityManager.swift; sourceTree = "<group>"; };
 		09436DC2E6C636A1EC407EBE /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0C50280FC64462F470CE51B2 /* ExercisePerformance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExercisePerformance.swift; sourceTree = "<group>"; };
@@ -148,6 +175,7 @@
 		452048773705C2BF75CC773C /* TemplateEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateEditView.swift; sourceTree = "<group>"; };
 		4BE467A519D792ED441F742E /* PlateCalculator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateCalculator.swift; sourceTree = "<group>"; };
 		4F86E2103F18680D17C60A28 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
+		53C56AB84C9D6355B816E533 /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		5DB7ACF42DAF3418AFE41730 /* ActiveWorkoutStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutStore.swift; sourceTree = "<group>"; };
 		627679734B52F316E9A55257 /* WatchWorkoutManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWorkoutManager.swift; sourceTree = "<group>"; };
 		62ED226F8A02894A6E4C1835 /* FiveThreeOne.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FiveThreeOne.entitlements; sourceTree = "<group>"; };
@@ -155,6 +183,7 @@
 		7570C3B2A70603C0528051D4 /* MirroredWorkoutReceiver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirroredWorkoutReceiver.swift; sourceTree = "<group>"; };
 		7974A13CE79659BD6641EA45 /* HeartRateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartRateTests.swift; sourceTree = "<group>"; };
 		7A653AE9EF84C01A0206343E /* FiveThreeOneWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FiveThreeOneWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B665FE0F65114A0C1FCE22A /* WorkoutActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityAttributes.swift; sourceTree = "<group>"; };
 		7B9F5B0A48B730B51F34F609 /* ProgramVariant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramVariant.swift; sourceTree = "<group>"; };
 		7EC8F1B0D58A83BE9D0837FD /* PlateCalculatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateCalculatorTests.swift; sourceTree = "<group>"; };
 		7EF430C5547890FEBB16A3B4 /* ProgramEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgramEngine.swift; sourceTree = "<group>"; };
@@ -164,6 +193,7 @@
 		8509E7A820AF565D128DAB36 /* CalibrationAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalibrationAnalyzer.swift; sourceTree = "<group>"; };
 		892BCE4276710F266C43128C /* MirrorMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorMessage.swift; sourceTree = "<group>"; };
 		8AB28C01FBAFE98AAC30FACB /* ScreenshotTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = ScreenshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		8B436ACEA73A3A3F0814132B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		8DC1E3EC63CDD55DAE6212E7 /* FiveThreeOneTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FiveThreeOneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8EE430402E11A12C53BCB6D2 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		9036BE2DA7C5A221BD090430 /* ActiveWorkoutStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveWorkoutStoreTests.swift; sourceTree = "<group>"; };
@@ -184,17 +214,21 @@
 		C7CF49725EDCFA52F8B30B6D /* TemplateListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateListView.swift; sourceTree = "<group>"; };
 		C9B54678A56D15CD4243E9B7 /* HistoryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryListView.swift; sourceTree = "<group>"; };
 		D4D3DF9894D7652D28F05926 /* RepCountingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepCountingManager.swift; sourceTree = "<group>"; };
+		D8B3B113F7607A2B0C94E4AE /* SchemaVersions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchemaVersions.swift; sourceTree = "<group>"; };
 		DB091E550EC4CC901CF04855 /* RestTimerStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestTimerStateTests.swift; sourceTree = "<group>"; };
 		DDD8C62BDC16C419182B22F8 /* ScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTests.swift; sourceTree = "<group>"; };
 		DE577FD8B1B84EDB075AAB8C /* FiveThreeOneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FiveThreeOneApp.swift; sourceTree = "<group>"; };
 		DED8FCDBE3E01F5CAC0F6B0F /* CompletedWorkout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletedWorkout.swift; sourceTree = "<group>"; };
 		E2772A2D86A4000E388B25BB /* DoubleProgressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoubleProgressionTests.swift; sourceTree = "<group>"; };
 		E40E82BFB0327F6EAF318C1A /* WatchConnectivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectivityManager.swift; sourceTree = "<group>"; };
+		E72460E625696655C2ECCE8E /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		E8FE052FB06BDAED95A37379 /* StrongImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrongImporter.swift; sourceTree = "<group>"; };
 		EBD17C98C6E89074105F937E /* MirrorMessageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorMessageTests.swift; sourceTree = "<group>"; };
 		EF0BD9CE560C55BCABD8C042 /* WatchSyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncState.swift; sourceTree = "<group>"; };
 		EF5B09F98212E7C06D938D93 /* HeartRateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeartRateManager.swift; sourceTree = "<group>"; };
 		F3393FE9AF129A9031A0F141 /* WorkoutTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutTemplate.swift; sourceTree = "<group>"; };
+		F62567906A774171C507096B /* FiveThreeOneWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = FiveThreeOneWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FD2606E2194F7F9A553B507C /* RestEndNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestEndNotification.swift; sourceTree = "<group>"; };
 		FEAC4BA8FB0B58A0D6A0BCC3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -211,6 +245,7 @@
 			isa = PBXGroup;
 			children = (
 				9036BE2DA7C5A221BD090430 /* ActiveWorkoutStoreTests.swift */,
+				031B475D482AC4566B879512 /* DataSafetyTests.swift */,
 				E2772A2D86A4000E388B25BB /* DoubleProgressionTests.swift */,
 				7974A13CE79659BD6641EA45 /* HeartRateTests.swift */,
 				EBD17C98C6E89074105F937E /* MirrorMessageTests.swift */,
@@ -234,6 +269,7 @@
 				0C50280FC64462F470CE51B2 /* ExercisePerformance.swift */,
 				B1EA6814D61250E9F23592DD /* Lift.swift */,
 				7B9F5B0A48B730B51F34F609 /* ProgramVariant.swift */,
+				D8B3B113F7607A2B0C94E4AE /* SchemaVersions.swift */,
 				32D7695B5AD6606F0A852EB2 /* UserSettings.swift */,
 				F3393FE9AF129A9031A0F141 /* WorkoutTemplate.swift */,
 			);
@@ -269,6 +305,8 @@
 				AE13EB05FCF739C84CD4F00A /* FiveThreeOne */,
 				259F729795C41C60997EDFFF /* FiveThreeOneTests */,
 				D3915B5066797DD7ADA3E01E /* FiveThreeOneWatch */,
+				943EF8885BC3888DEA3AEF57 /* FiveThreeOneWidgets */,
+				8988FA02D3FFF10E8091D63D /* LiveActivity */,
 				85A8EBB082014B8DB5499D43 /* Preview Content */,
 				87D7CFA0A66FC6569234926A /* ScreenshotTests */,
 				7C8DE154250AE88B74E5724D /* Shared */,
@@ -282,6 +320,7 @@
 				3CEC1276ADADB11C4B07AEED /* FiveThreeOne.app */,
 				8DC1E3EC63CDD55DAE6212E7 /* FiveThreeOneTests.xctest */,
 				7A653AE9EF84C01A0206343E /* FiveThreeOneWatch.app */,
+				F62567906A774171C507096B /* FiveThreeOneWidgets.appex */,
 				8AB28C01FBAFE98AAC30FACB /* ScreenshotTests.xctest */,
 			);
 			name = Products;
@@ -336,12 +375,29 @@
 			path = ScreenshotTests;
 			sourceTree = "<group>";
 		};
+		8988FA02D3FFF10E8091D63D /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				7B665FE0F65114A0C1FCE22A /* WorkoutActivityAttributes.swift */,
+			);
+			path = LiveActivity;
+			sourceTree = "<group>";
+		};
 		8D075C40A7EF5F8A722A7347 /* Dashboard */ = {
 			isa = PBXGroup;
 			children = (
 				8EE430402E11A12C53BCB6D2 /* DashboardView.swift */,
 			);
 			path = Dashboard;
+			sourceTree = "<group>";
+		};
+		943EF8885BC3888DEA3AEF57 /* FiveThreeOneWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				8B436ACEA73A3A3F0814132B /* Info.plist */,
+				53C56AB84C9D6355B816E533 /* WorkoutLiveActivity.swift */,
+			);
+			path = FiveThreeOneWidgets;
 			sourceTree = "<group>";
 		};
 		AE13EB05FCF739C84CD4F00A /* FiveThreeOne */ = {
@@ -386,6 +442,7 @@
 				4BE467A519D792ED441F742E /* PlateCalculator.swift */,
 				00B16D82D7CF0F5A99A88CAB /* PreviousPerformanceLookup.swift */,
 				7EF430C5547890FEBB16A3B4 /* ProgramEngine.swift */,
+				FD2606E2194F7F9A553B507C /* RestEndNotification.swift */,
 				E8FE052FB06BDAED95A37379 /* StrongImporter.swift */,
 			);
 			path = Utilities;
@@ -396,6 +453,7 @@
 			children = (
 				7570C3B2A70603C0528051D4 /* MirroredWorkoutReceiver.swift */,
 				08369B15D0D20319E0EACBFC /* PhoneConnectivityManager.swift */,
+				E72460E625696655C2ECCE8E /* WorkoutLiveActivity.swift */,
 			);
 			path = Connectivity;
 			sourceTree = "<group>";
@@ -453,6 +511,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		012854F98A48FB9290103DF8 /* FiveThreeOneWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54F359DA907D5CAB5876B70D /* Build configuration list for PBXNativeTarget "FiveThreeOneWidgets" */;
+			buildPhases = (
+				1578BE070E5316BF5EB95E7C /* Sources */,
+				DF93F6956F2E4ADFC4D5C4CD /* Stamp build number */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FiveThreeOneWidgets;
+			packageProductDependencies = (
+			);
+			productName = FiveThreeOneWidgets;
+			productReference = F62567906A774171C507096B /* FiveThreeOneWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		4553201F6F8826AF2EA50545 /* FiveThreeOneWatch */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = D5E6CC080A723AE8AEFDF7BC /* Build configuration list for PBXNativeTarget "FiveThreeOneWatch" */;
@@ -478,6 +554,7 @@
 			buildPhases = (
 				6831EBC20EE79085BBB78FB1 /* Sources */,
 				A971EDF35A9C0A7A4D6B5F2D /* Resources */,
+				3A133131154926538073D3D4 /* Embed Foundation Extensions */,
 				EFF9DCCF2189C7D326B68A60 /* Embed Watch Content */,
 				1399A7BCF05212874A7BEAAE /* Stamp build number */,
 			);
@@ -485,6 +562,7 @@
 			);
 			dependencies = (
 				59A8D2C09DC4C358D3A1C3B3 /* PBXTargetDependency */,
+				18B60C3CE310478F1ACE5799 /* PBXTargetDependency */,
 			);
 			name = FiveThreeOne;
 			packageProductDependencies = (
@@ -538,6 +616,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
+					012854F98A48FB9290103DF8 = {
+						DevelopmentTeam = 788PV93CSX;
+						ProvisioningStyle = Automatic;
+					};
 					4553201F6F8826AF2EA50545 = {
 						DevelopmentTeam = 788PV93CSX;
 						ProvisioningStyle = Automatic;
@@ -574,6 +656,7 @@
 				4A50F5911B8B726A73F83F4E /* FiveThreeOne */,
 				A628C3C20A91B01F4089A146 /* FiveThreeOneTests */,
 				4553201F6F8826AF2EA50545 /* FiveThreeOneWatch */,
+				012854F98A48FB9290103DF8 /* FiveThreeOneWidgets */,
 				F1D066E9517640271E270214 /* ScreenshotTests */,
 			);
 		};
@@ -641,14 +724,44 @@
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/scripts/stamp-build.sh\"";
 		};
+		DF93F6956F2E4ADFC4D5C4CD /* Stamp build number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp build number";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/stamp-build.sh\"";
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1578BE070E5316BF5EB95E7C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C77114E274B017E0FEA73920 /* WorkoutActivityAttributes.swift in Sources */,
+				DFA1F7240120DFDD25A99687 /* WorkoutLiveActivity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		35C72D6D9B379E088FA666F9 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 				B20A602EADD8A77C3211A44E /* ActiveWorkoutStoreTests.swift in Sources */,
+				5A2BC72C607D8CEA6127AAE3 /* DataSafetyTests.swift in Sources */,
 				CA809755049932FFEE73DBA0 /* DoubleProgressionTests.swift in Sources */,
 				0EDDABF24F40D7D0E8597A9A /* HeartRateTests.swift in Sources */,
 				BD8182A6624B59B9C775F6F8 /* MirrorMessageTests.swift in Sources */,
@@ -695,8 +808,10 @@
 				F22696A242FF8A8A99432EF3 /* ProgramEngine.swift in Sources */,
 				CDA494DD690C481E8A4B6DBD /* ProgramVariant.swift in Sources */,
 				BBA38C7EE05EC8664FF47217 /* RepCountingTuningView.swift in Sources */,
+				CD0BE5A08FFED8C92A97C0FA /* RestEndNotification.swift in Sources */,
 				8DCF4F72CDB53A0A6CCD429C /* RestTimerState.swift in Sources */,
 				83BB9CDE8E9F150D3B8F6CA5 /* RestTimerView.swift in Sources */,
+				75F751C84404A0FAC4296756 /* SchemaVersions.swift in Sources */,
 				052886316DE040C84A086EF3 /* SetRowView.swift in Sources */,
 				124A2D3D7686280E9FFDB46E /* SettingsView.swift in Sources */,
 				80DAC022A245E6FBA1F06079 /* StrongImportView.swift in Sources */,
@@ -707,7 +822,9 @@
 				9182240799F61B1D374BAA8D /* TrainingMaxSetupView.swift in Sources */,
 				49C4EAFFB2A489D84C16661C /* UserSettings.swift in Sources */,
 				C1501E9122F83DE02F9B279B /* WatchSyncState.swift in Sources */,
+				BBEF1E487EEACBFB26A68956 /* WorkoutActivityAttributes.swift in Sources */,
 				7F649B0E7AC26560F7E4EB37 /* WorkoutDetailView.swift in Sources */,
+				1B7C91B1ED203BED8CA63EB3 /* WorkoutLiveActivity.swift in Sources */,
 				D3C15F1B5A6F483D609D28B8 /* WorkoutTemplate.swift in Sources */,
 				A2953E28823A445160A6A649 /* WorkoutView.swift in Sources */,
 			);
@@ -742,6 +859,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		18B60C3CE310478F1ACE5799 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 012854F98A48FB9290103DF8 /* FiveThreeOneWidgets */;
+			targetProxy = 87CB97FC5B9F609104AE18EE /* PBXContainerItemProxy */;
+		};
 		5174560CD022C52D369D663B /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 4A50F5911B8B726A73F83F4E /* FiveThreeOne */;
@@ -760,6 +882,21 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		1DD328EA434A59346DF53CBA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = FiveThreeOneWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ndrego.FiveThreeOne.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 		3E30045542A6F1A05856EB19 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -813,6 +950,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "531 Strength";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "531 Strength reads your heart rate during workouts to track effort and estimate calories burned.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "531 Strength saves your completed workouts and calories to Apple Health.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -824,6 +962,21 @@
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		5746B472263605EA51C2271B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = FiveThreeOneWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ndrego.FiveThreeOne.Widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -872,7 +1025,7 @@
 				SUPPORTED_PLATFORMS = "watchos watchsimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -930,7 +1083,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -938,7 +1091,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -990,14 +1143,14 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 6.0;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Release;
 		};
@@ -1034,6 +1187,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "531 Strength";
 				INFOPLIST_KEY_NSHealthShareUsageDescription = "531 Strength reads your heart rate during workouts to track effort and estimate calories burned.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "531 Strength saves your completed workouts and calories to Apple Health.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1073,7 +1227,7 @@
 				SUPPORTED_PLATFORMS = "watchos watchsimulator";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = 4;
-				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
 		};
@@ -1094,6 +1248,15 @@
 			buildConfigurations = (
 				CCAE78D79DA6C99B57132C23 /* Debug */,
 				3E30045542A6F1A05856EB19 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		54F359DA907D5CAB5876B70D /* Build configuration list for PBXNativeTarget "FiveThreeOneWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5746B472263605EA51C2271B /* Debug */,
+				1DD328EA434A59346DF53CBA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

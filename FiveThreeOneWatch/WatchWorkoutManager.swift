@@ -1,5 +1,6 @@
 import Foundation
 import HealthKit
+import Synchronization
 import WatchKit
 
 /// Manages rest timer, HR monitoring via HKWorkoutSession, and haptics on the watch.
@@ -10,7 +11,6 @@ final class WatchWorkoutManager {
     var activeWorkoutID: String?
     var currentHR: Double = 0
     var timerRunning = false
-    var timerRemaining: Int = 0
     var timerTotal: Int = 0
     var recovered = false
     var recoveryTargetHR: Int?
@@ -42,7 +42,6 @@ final class WatchWorkoutManager {
 
     // Exercise timer (for timed exercises like planks)
     var exerciseTimerRunning = false
-    var exerciseTimerRemaining: Int = 0
     private var exerciseTimerTask: Task<Void, Never>?
 
     private var sessionHelper: WorkoutSessionHelper?
@@ -62,7 +61,7 @@ final class WatchWorkoutManager {
         let activeEnergy = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned)!
         do {
             try await healthStore.requestAuthorization(
-                toShare: [HKWorkoutType.workoutType(), activeEnergy],
+                toShare: [HKWorkoutType.workoutType(), activeEnergy, HKQuantityType(.workoutEffortScore)],
                 read: [hrType, activeEnergy]
             )
         } catch {
@@ -76,11 +75,14 @@ final class WatchWorkoutManager {
         #if DEBUG && targetEnvironment(simulator)
         startSimulation()
         #else
-        // If there's already a session running, stop it first
-        if let existing = sessionHelper {
-            existing.stop()
-            sessionHelper = nil
+        // Already running: started early by the phone launching this app, or
+        // recovered after a crash. Keep it rather than splitting the workout.
+        if let existing = sessionHelper, existing.isRunning {
+            existing.startMirroring()
+            startHRPolling()
+            return
         }
+        sessionHelper?.stop(save: false)
 
         let helper = WorkoutSessionHelper()
         helper.onRemoteMessage = onRemoteMessage
@@ -88,6 +90,44 @@ final class WatchWorkoutManager {
         helper.start()
         startHRPolling()
         #endif
+    }
+
+    /// True while an HKWorkoutSession is running (whether or not the phone's
+    /// workout has claimed it yet).
+    var hasRunningSession: Bool {
+        sessionHelper?.isRunning ?? false
+    }
+
+    /// watchOS relaunched the app with a workout session still running (crash
+    /// or system kill). Pick it back up so heart rate, calories and mirroring
+    /// carry on; the phone's state then claims it as usual.
+    func recoverWorkoutSession() async {
+        #if !targetEnvironment(simulator)
+        guard sessionHelper == nil else { return }
+        do {
+            guard let session = try await HKHealthStore().recoverActiveWorkoutSession() else { return }
+            let helper = WorkoutSessionHelper()
+            helper.onRemoteMessage = onRemoteMessage
+            helper.adopt(session)
+            sessionHelper = helper
+            startHRPolling()
+            print("[Workout] Recovered active session")
+        } catch {
+            print("[Workout] Recovery failed: \(error.localizedDescription)")
+        }
+        #endif
+    }
+
+    /// End a session nothing claimed: discard it if it was only started early
+    /// (no workout happened), save it if it was a recovered real workout.
+    func endUnclaimedSession(save: Bool) {
+        guard !workoutActive else { return }
+        hrPollTask?.cancel()
+        hrPollTask = nil
+        let helper = sessionHelper
+        sessionHelper = nil
+        currentHR = 0
+        helper?.stop(save: save)
     }
 
     /// Retry mirroring (e.g. the iPhone was out of range when the workout started).
@@ -106,7 +146,7 @@ final class WatchWorkoutManager {
         let helper = sessionHelper
         sessionHelper = nil
         currentHR = 0
-        helper?.stop(averageEffort: averageEffort)
+        helper?.stop(save: true, averageEffort: averageEffort)
     }
 
     /// Poll the workout builder for latest HR every 2 seconds.
@@ -129,7 +169,7 @@ final class WatchWorkoutManager {
     // MARK: - Rest Timer
 
     /// Wall-clock end of the running rest timer (from the phone).
-    private var restEndsAt: Date?
+    private(set) var restEndsAt: Date?
 
     /// Match the phone's rest timer. `endsAt == nil` means no timer is running.
     /// Counting down to a shared deadline keeps both devices in step even if
@@ -150,22 +190,16 @@ final class WatchWorkoutManager {
         }
         let isNewTimer = !timerRunning
         restEndsAt = endsAt
-        timerRemaining = Int(endsAt.timeIntervalSinceNow.rounded(.up))
         timerRunning = true
         if isNewTimer { recovered = false }
 
+        // The countdown itself is drawn by the system (Text(timerInterval:)),
+        // so the app only needs to wake once, at the end, for the haptic.
         restTimerTask?.cancel()
         restTimerTask = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let end = restEndsAt else { return }
-                let remaining = Int(end.timeIntervalSinceNow.rounded(.up))
-                if remaining != timerRemaining { timerRemaining = max(remaining, 0) }
-                if remaining <= 0 {
-                    timerCompleted()
-                    return
-                }
-            }
+            try? await Task.sleep(for: .seconds(max(endsAt.timeIntervalSinceNow, 0)))
+            guard !Task.isCancelled, restEndsAt == endsAt else { return }
+            timerCompleted()
         }
     }
 
@@ -174,7 +208,6 @@ final class WatchWorkoutManager {
         restTimerTask = nil
         restEndsAt = nil
         timerRunning = false
-        timerRemaining = 0
         recovered = false
         recoveryTargetHR = nil
     }
@@ -219,7 +252,7 @@ final class WatchWorkoutManager {
 
     // MARK: - Exercise Timer
 
-    private var exerciseTimerEndsAt: Date?
+    private(set) var exerciseTimerEndsAt: Date?
 
     func syncExerciseTimer(endsAt: Date?) {
         guard let endsAt, endsAt.timeIntervalSinceNow > 0 else {
@@ -231,21 +264,13 @@ final class WatchWorkoutManager {
         }
         exerciseTimerTask?.cancel()
         exerciseTimerEndsAt = endsAt
-        exerciseTimerRemaining = Int(endsAt.timeIntervalSinceNow.rounded(.up))
         exerciseTimerRunning = true
         exerciseTimerTask = Task {
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let end = exerciseTimerEndsAt else { return }
-                let remaining = Int(end.timeIntervalSinceNow.rounded(.up))
-                if remaining != exerciseTimerRemaining { exerciseTimerRemaining = max(remaining, 0) }
-                if remaining <= 0 {
-                    exerciseTimerRunning = false
-                    exerciseTimerEndsAt = nil
-                    WKInterfaceDevice.current().play(.notification)
-                    return
-                }
-            }
+            try? await Task.sleep(for: .seconds(max(endsAt.timeIntervalSinceNow, 0)))
+            guard !Task.isCancelled, exerciseTimerEndsAt == endsAt else { return }
+            exerciseTimerRunning = false
+            exerciseTimerEndsAt = nil
+            WKInterfaceDevice.current().play(.notification)
         }
     }
 
@@ -254,20 +279,15 @@ final class WatchWorkoutManager {
         exerciseTimerTask = nil
         exerciseTimerEndsAt = nil
         exerciseTimerRunning = false
-        exerciseTimerRemaining = 0
     }
 
     // MARK: - Computed
 
-    var timerProgress: Double {
-        guard timerTotal > 0 else { return 0 }
-        return Double(timerTotal - timerRemaining) / Double(timerTotal)
-    }
-
-    var formattedRemaining: String {
-        let m = timerRemaining / 60
-        let s = timerRemaining % 60
-        return String(format: "%d:%02d", m, s)
+    /// Fraction of the rest timer elapsed at `date` (for the progress ring).
+    func timerProgress(at date: Date) -> Double {
+        guard timerTotal > 0, let end = restEndsAt else { return 0 }
+        let remaining = max(end.timeIntervalSince(date), 0)
+        return min(max(1 - remaining / Double(timerTotal), 0), 1)
     }
 
     var formattedWeight: String {
@@ -302,18 +322,41 @@ final class WatchWorkoutManager {
 
 // MARK: - Workout Session Helper (non-MainActor, handles HealthKit delegates)
 
-/// Separate class to own the HKWorkoutSession and its delegates,
-/// avoiding conflicts between @MainActor @Observable and HealthKit's threading.
-final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate, @unchecked Sendable {
+
+/// Owns the HKWorkoutSession and its delegates, kept apart from the
+/// @MainActor @Observable manager because HealthKit calls back on its own queues.
+final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate, Sendable {
+    private struct State {
+        var session: HKWorkoutSession?
+        var builder: HKLiveWorkoutBuilder?
+        var latestHR: Double = 0
+        var isMirroring = false
+        var mirroringInFlight = false
+        var onRemoteMessage: (@Sendable ([String: Any]) -> Void)?
+    }
+
     private let healthStore = HKHealthStore()
-    private var session: HKWorkoutSession?
-    private var builder: HKLiveWorkoutBuilder?
+    private let state = Mutex(State())
 
-    /// Latest HR value, updated from HealthKit delegate callbacks on their own queue.
-    private var _latestHR: Double = 0
-    private let hrLock = NSLock()
+    /// Messages the phone sends over the mirror channel (decoded MirrorMessage
+    /// dictionaries). Set before `start()`/`adopt(_:)`; called on a HealthKit queue.
+    var onRemoteMessage: (@Sendable ([String: Any]) -> Void)? {
+        get { state.withLock { $0.onRemoteMessage } }
+        set { state.withLock { $0.onRemoteMessage = newValue } }
+    }
 
-    /// Synchronous start — call from main thread. HealthKit on watchOS expects main thread.
+    private var session: HKWorkoutSession? { state.withLock { $0.session } }
+
+    var isRunning: Bool {
+        guard let session else { return false }
+        return session.state != .ended && session.state != .stopped
+    }
+
+    var isMirroring: Bool { state.withLock { $0.isMirroring } }
+
+    func latestHeartRate() -> Double { state.withLock { $0.latestHR } }
+
+    /// Start a new session. Call from the main thread.
     func start() {
         let config = HKWorkoutConfiguration()
         config.activityType = .traditionalStrengthTraining
@@ -323,18 +366,16 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
             let session = try HKWorkoutSession(healthStore: healthStore, configuration: config)
             let builder = session.associatedWorkoutBuilder()
             builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: config)
-
             session.delegate = self
             builder.delegate = self
-
-            self.session = session
-            self.builder = builder
+            state.withLock {
+                $0.session = session
+                $0.builder = builder
+            }
 
             session.startActivity(with: .now)
-            builder.beginCollection(withStart: .now) { success, error in
-                if let error {
-                    print("Builder begin collection error: \(error)")
-                }
+            builder.beginCollection(withStart: .now) { _, error in
+                if let error { print("Builder begin collection error: \(error)") }
             }
             startMirroring()
         } catch {
@@ -342,30 +383,38 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
         }
     }
 
+    /// Take over a session recovered after the app was relaunched.
+    func adopt(_ session: HKWorkoutSession) {
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: session.workoutConfiguration)
+        session.delegate = self
+        builder.delegate = self
+        state.withLock {
+            $0.session = session
+            $0.builder = builder
+        }
+        startMirroring()
+    }
+
     // MARK: - Mirroring to iPhone
 
-    private var _isMirroring = false
-    private var mirroringInFlight = false
-    private let mirrorLock = NSLock()
-
-    /// Mirror the session to the iPhone so heart rate reaches it through
-    /// HealthKit's own channel, which keeps running with the watch screen off
-    /// (WatchConnectivity messages stall then). Safe to call repeatedly: it does
-    /// nothing while mirroring is running or being started.
+    /// Mirror the session to the iPhone so live sync goes over HealthKit's own
+    /// channel, which keeps running with the watch screen off. Safe to call
+    /// repeatedly: it does nothing while mirroring is running or being started.
     func startMirroring() {
-        guard let session, session.state != .ended, session.state != .stopped else { return }
-        mirrorLock.lock()
-        let skip = _isMirroring || mirroringInFlight
-        if !skip { mirroringInFlight = true }
-        mirrorLock.unlock()
+        guard let session, isRunning else { return }
+        let skip = state.withLock { s -> Bool in
+            if s.isMirroring || s.mirroringInFlight { return true }
+            s.mirroringInFlight = true
+            return false
+        }
         guard !skip else { return }
 
         session.startMirroringToCompanionDevice { [weak self] success, error in
-            guard let self else { return }
-            self.mirrorLock.lock()
-            self.mirroringInFlight = false
-            self._isMirroring = success
-            self.mirrorLock.unlock()
+            self?.state.withLock {
+                $0.mirroringInFlight = false
+                $0.isMirroring = success
+            }
             if let error {
                 print("[Mirror] start failed: \(error.localizedDescription)")
             } else {
@@ -373,16 +422,6 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
             }
         }
     }
-
-    var isMirroring: Bool {
-        mirrorLock.lock()
-        defer { mirrorLock.unlock() }
-        return _isMirroring
-    }
-
-    /// Messages the phone sends over the mirror channel (decoded MirrorMessage
-    /// dictionaries). Set before `start()`; called on a HealthKit queue.
-    var onRemoteMessage: (@Sendable ([String: Any]) -> Void)?
 
     /// Send an encoded MirrorMessage to the phone. `completion` gets false if
     /// mirroring isn't running or HealthKit rejected the send.
@@ -397,76 +436,69 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
         }
     }
 
-    /// Stop the workout, optionally saving an effort score (1-10 RPE mapped to Apple's 1-10 scale).
-    func stop(averageEffort: Double? = nil) {
+    // MARK: - Ending
+
+    /// End the session. `save: false` discards it (nothing worth keeping, e.g.
+    /// started early but the phone's workout never arrived).
+    func stop(save: Bool, averageEffort: Double? = nil) {
+        let (session, builder) = state.withLock { s in
+            defer { s.session = nil; s.builder = nil; s.isMirroring = false }
+            return (s.session, s.builder)
+        }
         guard let session, let builder else { return }
         session.end()
 
-        // Save effort sample before finishing if available
-        if let effort = averageEffort {
-            addEffortSample(effort: effort, builder: builder)
+        guard save else {
+            builder.discardWorkout()
+            return
         }
-
-        // Capture the builder itself (not self.builder, which is cleared just
-        // below) so finishWorkout actually runs and the workout is saved.
+        let healthStore = self.healthStore
         builder.endCollection(withEnd: .now) { _, _ in
-            builder.finishWorkout { _, error in
+            builder.finishWorkout { workout, error in
                 if let error {
                     print("Finish workout error: \(error)")
+                    return
+                }
+                if let workout, let effort = averageEffort {
+                    Self.saveEffort(effort, for: workout, in: healthStore)
                 }
             }
         }
-        self.session = nil
-        self.builder = nil
     }
 
-    private func addEffortSample(effort: Double, builder: HKLiveWorkoutBuilder) {
-        if #available(watchOS 11.0, *) {
-            let type = HKQuantityType(.workoutEffortScore)
-            let quantity = HKQuantity(unit: .appleEffortScore(), doubleValue: effort)
-            let sample = HKQuantitySample(
-                type: type,
-                quantity: quantity,
-                start: builder.startDate ?? .now,
-                end: .now
-            )
-            builder.add([sample]) { success, error in
-                if let error {
-                    print("Failed to add effort sample: \(error)")
-                } else {
-                    print("[Workout] Saved effort score: \(String(format: "%.1f", effort))")
-                }
+    /// Effort score (Apple's 1–10 scale), related to the saved workout so it
+    /// shows in Fitness.
+    private static func saveEffort(_ effort: Double, for workout: HKWorkout, in healthStore: HKHealthStore) {
+        let sample = HKQuantitySample(
+            type: HKQuantityType(.workoutEffortScore),
+            quantity: HKQuantity(unit: .appleEffortScore(), doubleValue: min(max(effort, 1), 10)),
+            start: workout.startDate,
+            end: workout.endDate
+        )
+        healthStore.relateWorkoutEffortSample(sample, with: workout, activity: nil) { success, error in
+            if let error {
+                print("[Workout] Effort score not saved: \(error.localizedDescription)")
+            } else if success {
+                print("[Workout] Saved effort score \(String(format: "%.1f", effort))")
             }
-        } else {
-            print("[Workout] Effort score requires watchOS 11+, skipping")
         }
-    }
-
-    /// Thread-safe read of the latest HR.
-    func latestHeartRate() -> Double {
-        hrLock.lock()
-        let val = _latestHR
-        hrLock.unlock()
-        return val
     }
 
     // MARK: - HKWorkoutSessionDelegate
 
-    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
+    func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState, from fromState: HKWorkoutSessionState, date: Date) {
     }
 
-    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+    func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
         print("Workout session failed: \(error.localizedDescription)")
     }
 
-    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {
-        mirrorLock.lock()
-        _isMirroring = false
-        mirrorLock.unlock()
+    func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {
+        state.withLock { $0.isMirroring = false }
         print("[Mirror] iPhone disconnected: \(error?.localizedDescription ?? "no error")")
     }
 
-    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+    func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
         guard let handler = onRemoteMessage else { return }
         for item in data {
             if let message = MirrorMessage.decode(item) { handler(message) }
@@ -475,25 +507,33 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
 
     // MARK: - HKLiveWorkoutBuilderDelegate
 
-    nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
-        let hrType = HKQuantityType.quantityType(forIdentifier: .heartRate)!
-        guard collectedTypes.contains(hrType) else { return }
+    func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
+        let hrType = HKQuantityType(.heartRate)
+        let energyType = HKQuantityType(.activeEnergyBurned)
+        let session = workoutBuilder.workoutSession
 
-        if let stats = workoutBuilder.statistics(for: hrType),
-           let latest = stats.mostRecentQuantity() {
-            let bpm = latest.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
-            hrLock.lock()
-            _latestHR = bpm
-            hrLock.unlock()
+        if collectedTypes.contains(hrType),
+           let latest = workoutBuilder.statistics(for: hrType)?.mostRecentQuantity() {
+            let bpm = latest.doubleValue(for: .count().unitDivided(by: .minute()))
+            state.withLock { $0.latestHR = bpm }
             // Straight to the phone as soon as HealthKit delivers it (the 2 s
             // poll only feeds the watch UI and the WatchConnectivity fallback).
-            if isMirroring, let session = workoutBuilder.workoutSession,
-               let data = MirrorMessage.encode(["type": "heartRate", "bpm": bpm]) {
+            if let data = MirrorMessage.encode(["type": "heartRate", "bpm": bpm]) {
+                send(data, via: session) { _ in }
+            }
+        }
+
+        // Apple's own active-energy estimate, so the phone shows the same
+        // calories Fitness will.
+        if collectedTypes.contains(energyType),
+           let total = workoutBuilder.statistics(for: energyType)?.sumQuantity() {
+            let kcal = total.doubleValue(for: .kilocalorie())
+            if let data = MirrorMessage.encode(["type": "activeEnergy", "kcal": kcal]) {
                 send(data, via: session) { _ in }
             }
         }
     }
 
-    nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {
+    func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {
     }
 }

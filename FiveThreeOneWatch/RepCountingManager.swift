@@ -397,23 +397,136 @@ final class PeakDetector: @unchecked Sendable {
     }
 }
 
-// MARK: - CoreMotion Helper (non-MainActor)
+// MARK: - Motion source (non-MainActor)
 
-/// Separate class to own CMMotionManager and its callbacks, avoiding Swift 6
-/// isolation crashes when callbacks fire on a background OperationQueue.
-/// Uses device motion at 50Hz for gravity-removed acceleration via sensor fusion.
-final class MotionHelper: @unchecked Sendable {
+/// Vertical acceleration (gravity-projected user acceleration, in g) at 50 Hz,
+/// the rate the peak detector and calibration analysis are tuned for.
+///
+/// Prefers CMBatchedSensorManager (watchOS 10, Series 8 and later): 200 Hz
+/// device motion delivered in batches about once a second during a workout
+/// session. Each 4 samples are averaged into one, which filters sensor noise
+/// before peak detection and wakes the CPU far less than per-sample callbacks.
+/// Falls back to CMMotionManager at 50 Hz (older watches, or no workout session).
+final class VerticalMotionSource: @unchecked Sendable {
     // Apple requires only ONE CMMotionManager per app
     nonisolated(unsafe) static let sharedMotionManager = CMMotionManager()
+    nonisolated(unsafe) static let sharedBatchedManager = CMBatchedSensorManager()
+
     private let motionQueue: OperationQueue = {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         q.qualityOfService = .userInitiated
         return q
     }()
+    private let onSample: @Sendable (_ vertical: Double, _ timestamp: TimeInterval) -> Void
+    private let label: String
+
+    // Decimation state (only touched on the sensor's delivery queue).
+    private var accumulated: Double = 0
+    private var accumulatedCount = 0
+    private var decimationFactor = 1
+    private var fellBack = false
+    private var batchCount = 0
+
+    init(label: String, onSample: @escaping @Sendable (Double, TimeInterval) -> Void) {
+        self.label = label
+        self.onSample = onSample
+    }
+
+    func start() {
+        stopAll()
+        if CMBatchedSensorManager.isDeviceMotionSupported {
+            startBatched()
+        } else {
+            startLegacy()
+        }
+    }
+
+    func stop() {
+        stopAll()
+    }
+
+    private func stopAll() {
+        if CMBatchedSensorManager.isDeviceMotionSupported {
+            Self.sharedBatchedManager.stopDeviceMotionUpdates()
+        }
+        Self.sharedMotionManager.stopDeviceMotionUpdates()
+        Self.sharedMotionManager.stopAccelerometerUpdates()
+    }
+
+    private func startBatched() {
+        let manager = Self.sharedBatchedManager
+        decimationFactor = max(1, manager.deviceMotionDataFrequency / 50)
+        print("[\(label)] Batched device motion at \(manager.deviceMotionDataFrequency)Hz, averaged ×\(decimationFactor) to 50Hz")
+        manager.startDeviceMotionUpdates { [weak self] batch, error in
+            guard let self else { return }
+            if let error {
+                // Typically: no workout session running. Use the classic API.
+                guard !self.fellBack else { return }
+                self.fellBack = true
+                print("[\(self.label)] Batched motion unavailable (\(error.localizedDescription)); falling back to 50Hz")
+                Self.sharedBatchedManager.stopDeviceMotionUpdates()
+                self.startLegacy()
+                return
+            }
+            self.batchCount += 1
+            if self.batchCount <= 2 || self.batchCount % 30 == 0 {
+                print("[\(self.label)] batch #\(self.batchCount): \(batch?.count ?? 0) samples")
+            }
+            for motion in batch ?? [] {
+                self.accumulate(Self.vertical(motion), timestamp: motion.timestamp)
+            }
+        }
+    }
+
+    private func startLegacy() {
+        let mm = Self.sharedMotionManager
+        decimationFactor = 1
+        if mm.isDeviceMotionAvailable {
+            mm.deviceMotionUpdateInterval = 1.0 / 50.0
+            print("[\(label)] Device motion at 50Hz")
+            mm.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, error in
+                guard let self, let data, error == nil else { return }
+                self.onSample(Self.vertical(data), data.timestamp)
+            }
+        } else if mm.isAccelerometerAvailable {
+            mm.accelerometerUpdateInterval = 1.0 / 50.0
+            print("[\(label)] Accelerometer at 50Hz (fallback)")
+            mm.startAccelerometerUpdates(to: motionQueue) { [weak self] data, error in
+                guard let self, let data, error == nil else { return }
+                let a = data.acceleration
+                self.onSample(abs(sqrt(a.x * a.x + a.y * a.y + a.z * a.z) - 1.0), data.timestamp)
+            }
+        } else {
+            print("[\(label)] No motion sensors available!")
+        }
+    }
+
+    private func accumulate(_ vertical: Double, timestamp: TimeInterval) {
+        accumulated += vertical
+        accumulatedCount += 1
+        guard accumulatedCount >= decimationFactor else { return }
+        let average = accumulated / Double(accumulatedCount)
+        accumulated = 0
+        accumulatedCount = 0
+        onSample(average, timestamp)
+    }
+
+    /// Acceleration along gravity (absolute: motion magnitude, not direction).
+    private static func vertical(_ data: CMDeviceMotion) -> Double {
+        let g = data.gravity
+        let ua = data.userAcceleration
+        let gravMag = sqrt(g.x * g.x + g.y * g.y + g.z * g.z)
+        guard gravMag > 0.01 else { return 0 }
+        return abs((ua.x * g.x + ua.y * g.y + ua.z * g.z) / gravMag)
+    }
+}
+
+/// Feeds vertical motion into the peak detector and reports reps.
+final class MotionHelper: @unchecked Sendable {
+    private var source: VerticalMotionSource?
     private let detector: PeakDetector
     private let onRepDetected: @Sendable (Int) -> Void
-    private var callbackCount = 0
 
     init(detector: PeakDetector, onRepDetected: @escaping @Sendable (Int) -> Void) {
         self.detector = detector
@@ -421,80 +534,20 @@ final class MotionHelper: @unchecked Sendable {
     }
 
     func start() {
-        let mm = Self.sharedMotionManager
-
-        // Stop any prior updates on the shared manager
-        mm.stopDeviceMotionUpdates()
-        mm.stopAccelerometerUpdates()
-
-        if mm.isDeviceMotionAvailable {
-            mm.deviceMotionUpdateInterval = 1.0 / 50.0
-            print("[RepCount] Starting device motion at 50Hz (vertical axis)")
-            mm.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, error in
-                guard let self else { return }
-                self.callbackCount += 1
-                if let error {
-                    print("[RepCount] Device motion error: \(error)")
-                    return
-                }
-                guard let data else { return }
-
-                // Project userAcceleration onto gravity direction to get vertical component.
-                // gravity vector points toward Earth (~0, ~0, ~-1 when flat).
-                // Dot product gives acceleration along the vertical axis.
-                let g = data.gravity
-                let ua = data.userAcceleration
-                let gravMag = sqrt(g.x * g.x + g.y * g.y + g.z * g.z)
-                let verticalAccel: Double
-                if gravMag > 0.01 {
-                    // Signed vertical: positive = upward, negative = downward
-                    // Use absolute value — we care about motion magnitude, not direction
-                    verticalAccel = abs((ua.x * g.x + ua.y * g.y + ua.z * g.z) / gravMag)
-                } else {
-                    verticalAccel = 0
-                }
-
-                if self.callbackCount <= 3 || self.callbackCount % 50 == 0 {
-                    let totalMag = sqrt(ua.x * ua.x + ua.y * ua.y + ua.z * ua.z)
-                    print("[RepCount] motion #\(self.callbackCount) vert=\(String(format: "%.3f", verticalAccel)) mag=\(String(format: "%.3f", totalMag))")
-                }
-
-                if let repNum = self.detector.processSample(magnitude: verticalAccel, timestamp: data.timestamp) {
-                    self.onRepDetected(repNum)
-                }
+        let detector = self.detector
+        let onRepDetected = self.onRepDetected
+        let source = VerticalMotionSource(label: "RepCount") { vertical, timestamp in
+            if let repNum = detector.processSample(magnitude: vertical, timestamp: timestamp) {
+                onRepDetected(repNum)
             }
-        } else if mm.isAccelerometerAvailable {
-            mm.accelerometerUpdateInterval = 1.0 / 50.0
-            print("[RepCount] Starting accelerometer at 50Hz (fallback)")
-            mm.startAccelerometerUpdates(to: motionQueue) { [weak self] data, error in
-                guard let self else { return }
-                self.callbackCount += 1
-                if let error {
-                    print("[RepCount] Accelerometer error: \(error)")
-                    return
-                }
-                guard let data else { return }
-
-                let accel = data.acceleration
-                let rawMag = sqrt(accel.x * accel.x + accel.y * accel.y + accel.z * accel.z)
-                let magnitude = abs(rawMag - 1.0)
-
-                if self.callbackCount <= 3 || self.callbackCount % 50 == 0 {
-                    print("[RepCount] accel #\(self.callbackCount) mag=\(String(format: "%.3f", magnitude))")
-                }
-
-                if let repNum = self.detector.processSample(magnitude: magnitude, timestamp: data.timestamp) {
-                    self.onRepDetected(repNum)
-                }
-            }
-        } else {
-            print("[RepCount] No motion sensors available!")
         }
+        self.source = source
+        source.start()
     }
 
     func stop() {
-        Self.sharedMotionManager.stopDeviceMotionUpdates()
-        Self.sharedMotionManager.stopAccelerometerUpdates()
+        source?.stop()
+        source = nil
     }
 }
 
@@ -631,12 +684,6 @@ enum LiftMotionProfile: CaseIterable {
 
 /// Records vertical acceleration (gravity-projected) for calibration analysis on the phone.
 final class CalibrationRecorder: @unchecked Sendable {
-    private let motionQueue: OperationQueue = {
-        let q = OperationQueue()
-        q.maxConcurrentOperationCount = 1
-        q.qualityOfService = .userInitiated
-        return q
-    }()
     private let lock = NSLock()
     private var _magnitudes: [Double] = []
     private var _timestamps: [Double] = []
@@ -647,48 +694,22 @@ final class CalibrationRecorder: @unchecked Sendable {
         return (_magnitudes, _timestamps)
     }
 
-    func start() {
-        let mm = MotionHelper.sharedMotionManager
-        mm.stopDeviceMotionUpdates()
-        mm.stopAccelerometerUpdates()
+    private var source: VerticalMotionSource?
 
-        if mm.isDeviceMotionAvailable {
-            mm.deviceMotionUpdateInterval = 1.0 / 50.0
-            print("[Calibration] Starting device motion recording at 50Hz (vertical axis)")
-            mm.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, error in
-                guard let self, let data, error == nil else { return }
-                let g = data.gravity
-                let ua = data.userAcceleration
-                let gravMag = sqrt(g.x * g.x + g.y * g.y + g.z * g.z)
-                let vertical: Double
-                if gravMag > 0.01 {
-                    vertical = abs((ua.x * g.x + ua.y * g.y + ua.z * g.z) / gravMag)
-                } else {
-                    vertical = 0
-                }
-                self.lock.lock()
-                self._magnitudes.append(vertical)
-                self._timestamps.append(data.timestamp)
-                self.lock.unlock()
-            }
-        } else if mm.isAccelerometerAvailable {
-            mm.accelerometerUpdateInterval = 1.0 / 50.0
-            print("[Calibration] Starting accelerometer recording at 50Hz (fallback)")
-            mm.startAccelerometerUpdates(to: motionQueue) { [weak self] data, error in
-                guard let self, let data, error == nil else { return }
-                let accel = data.acceleration
-                let rawMag = sqrt(accel.x * accel.x + accel.y * accel.y + accel.z * accel.z)
-                let magnitude = abs(rawMag - 1.0)
-                self.lock.lock()
-                self._magnitudes.append(magnitude)
-                self._timestamps.append(data.timestamp)
-                self.lock.unlock()
-            }
+    func start() {
+        let source = VerticalMotionSource(label: "Calibration") { [weak self] vertical, timestamp in
+            guard let self else { return }
+            self.lock.lock()
+            self._magnitudes.append(vertical)
+            self._timestamps.append(timestamp)
+            self.lock.unlock()
         }
+        self.source = source
+        source.start()
     }
 
     func stop() {
-        MotionHelper.sharedMotionManager.stopDeviceMotionUpdates()
-        MotionHelper.sharedMotionManager.stopAccelerometerUpdates()
+        source?.stop()
+        source = nil
     }
 }

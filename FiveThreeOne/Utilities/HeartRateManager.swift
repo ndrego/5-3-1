@@ -31,7 +31,7 @@ final class HeartRateManager {
 
         let heartRateType = HKQuantityType.quantityType(forIdentifier: .heartRate)!
         let activeEnergy = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned)!
-        let readTypes: Set<HKObjectType> = [heartRateType, activeEnergy]
+        let readTypes: Set<HKObjectType> = [heartRateType]
         let writeTypes: Set<HKSampleType> = [HKWorkoutType.workoutType(), activeEnergy]
 
         do {

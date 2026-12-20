@@ -45,7 +45,7 @@ final class Cycle {
         let tm = trainingMax(for: lift)
         guard tm > 0 else { return 0 }
         if let stored = oneRepMaxes?[lift.rawValue], stored > 0,
-           abs((stored * tmPercentage / roundTo).rounded() * roundTo - tm) < 0.01 {
+           roundTo > 0, abs((stored * tmPercentage / roundTo).rounded() * roundTo - tm) < 0.01 {
             return stored
         }
         guard tmPercentage > 0 else { return tm }

@@ -155,17 +155,34 @@ struct StrongImportView: View {
             defer { url.stopAccessingSecurityScopedResource() }
 
             do {
+                // A Strong export is a few MB at most; refuse anything absurd
+                // rather than loading it all into memory.
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 50_000_000 else {
+                    errorMessage = "That file is too large to be a Strong export."
+                    return
+                }
                 let csvString = try String(contentsOf: url, encoding: .utf8)
                 isImporting = true
+                defer { isImporting = false }
 
                 let importRes = StrongImporter.importCSV(csvString, context: modelContext)
+                guard importRes.workoutsImported > 0 else {
+                    errorMessage = "No workouts found. Is this a Strong CSV export? " + (importRes.errors.first ?? "")
+                    return
+                }
                 let added = StrongImporter.importAccessoryExercises(csvString, context: modelContext)
-                try? modelContext.save()
+                do {
+                    try modelContext.save()
+                } catch {
+                    modelContext.rollback()
+                    errorMessage = "Import failed and nothing was changed: \(error.localizedDescription)"
+                    return
+                }
                 AppDataEvents.dataReplaced()
 
                 importResult = importRes
                 addedExercises = added
-                isImporting = false
             } catch {
                 errorMessage = "Failed to read file: \(error.localizedDescription)"
             }

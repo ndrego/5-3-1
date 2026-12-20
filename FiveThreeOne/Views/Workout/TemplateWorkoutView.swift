@@ -31,6 +31,10 @@ struct TemplateWorkoutView: View {
     @State private var showRemoveExerciseConfirmation = false
     @State private var exerciseToRemoveIndex: Int?
     @State private var detectedRepCounts: [UUID: Int] = [:]
+    /// The exercise being worked on right now (last set completed or edited).
+    /// The watch shows its next set, so doing exercises out of order (machine
+    /// taken) doesn't leave the watch pointing at the skipped one.
+    @State private var focusExerciseID: UUID?
     @State private var activeTimerSetID: UUID?
     @State private var timerSecondsRemaining: Int = 0
     @State private var exerciseTimerTask: Task<Void, Never>?
@@ -42,6 +46,18 @@ struct TemplateWorkoutView: View {
 
     var body: some View {
         workoutListView
+            #if DEBUG
+            // UI tests can't see the watch: expose which exercise the phone is
+            // telling it to show.
+            .overlay(alignment: .topLeading) {
+                if ProcessInfo.processInfo.arguments.contains("-UITests") {
+                    Text(phoneConnectivity.watchState?.exerciseName ?? "")
+                        .font(.system(size: 1))
+                        .opacity(0.02)
+                        .accessibilityIdentifier("watch-current-exercise")
+                }
+            }
+            #endif
             .onAppear {
                 if workoutStarted {
                     UIApplication.shared.isIdleTimerDisabled = true
@@ -60,8 +76,13 @@ struct TemplateWorkoutView: View {
                 }
             }
             .task {
-                if heartRateManager.isAvailable {
-                    await heartRateManager.requestAuthorization()
+                WorkoutLiveActivity.title = template.name
+                // UI tests can't answer the Health or notification permission prompts.
+                if !ProcessInfo.processInfo.arguments.contains("-UITests") {
+                    if heartRateManager.isAvailable {
+                        await heartRateManager.requestAuthorization()
+                    }
+                    await RestEndNotification.requestAuthorization()
                 }
                 #if DEBUG && targetEnvironment(simulator)
                 heartRateManager.isSimulating = true
@@ -660,6 +681,7 @@ struct TemplateWorkoutView: View {
             onComplete: {
                 // Re-resolve by ID: indices captured at render time may be stale.
                 guard let (i, j) = locateSet(id: setID) else { return }
+                workingOn(setID: setID)
                 if isLastInRound {
                     startRest(setRestSeconds: exerciseStates[i].sets[j].restSeconds, setType: state.isMainLift ? .main : .accessory)
                 }
@@ -677,6 +699,8 @@ struct TemplateWorkoutView: View {
                 stopExerciseTimer()
             }
         )
+        .onChange(of: setBinding.wrappedValue.weight) { workingOn(setID: setID, resync: true) }
+        .onChange(of: setBinding.wrappedValue.targetReps) { workingOn(setID: setID, resync: true) }
     }
 
     // MARK: - Exercise Section Header
@@ -919,6 +943,7 @@ struct TemplateWorkoutView: View {
                 HStack(spacing: 4) {
                     WeightField(value: set.weight, font: .title3)
                         .accessibilityIdentifier("weight-\(set.wrappedValue.id)")
+                        .onChange(of: set.wrappedValue.weight) { workingOn(setID: set.wrappedValue.id, resync: true) }
                     Text("lbs")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -1071,6 +1096,7 @@ struct TemplateWorkoutView: View {
                     sendWatchContext()
                 } else {
                     // Mark complete: use detected reps, or current target
+                    workingOn(setID: set.wrappedValue.id, resync: !triggerRest)
                     let detected = detectedRepCounts[set.wrappedValue.id]
                     set.wrappedValue.actualReps = detected ?? set.wrappedValue.targetReps
                     detectedRepCounts.removeValue(forKey: set.wrappedValue.id)
@@ -1104,8 +1130,11 @@ struct TemplateWorkoutView: View {
                 isBarbell: state.isBarbell,
                 isTimed: state.isTimed
             )
+            .onChange(of: setBinding.wrappedValue.weight) { workingOn(setID: set.id, resync: true) }
+            .onChange(of: setBinding.wrappedValue.targetReps) { workingOn(setID: set.id, resync: true) }
             .onChange(of: setBinding.wrappedValue.actualReps) { oldVal, newVal in
                 if oldVal == 0 && newVal > 0 {
+                    workingOn(setID: set.id)
                     startRest(setRestSeconds: setBinding.wrappedValue.restSeconds, setType: .accessory)
                 }
             }
@@ -1283,6 +1312,7 @@ struct TemplateWorkoutView: View {
         guard seconds > 0 else { return }
         activeTimerSetID = set.wrappedValue.id
         timerSecondsRemaining = seconds
+        workingOn(setID: set.wrappedValue.id)
 
         // Tell the watch about this timed exercise (and stop rep counting)
         phoneConnectivity.sendExerciseTimerStarted(seconds: seconds)
@@ -1304,11 +1334,16 @@ struct TemplateWorkoutView: View {
 
         // Capture the set ID to match later
         let setID = set.wrappedValue.id
+        // Count down to a deadline, not by subtracting once a second: sleeping
+        // tasks don't run while the phone is locked, so a decrementing counter
+        // freezes and then resumes late.
+        let endsAt = Date.now.addingTimeInterval(TimeInterval(seconds))
         exerciseTimerTask = Task {
-            while !Task.isCancelled && timerSecondsRemaining > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { break }
-                timerSecondsRemaining -= 1
+            while !Task.isCancelled {
+                let remaining = Int(endsAt.timeIntervalSinceNow.rounded(.up))
+                timerSecondsRemaining = max(remaining, 0)
+                if remaining <= 0 { break }
+                try? await Task.sleep(for: .milliseconds(250))
             }
             if !Task.isCancelled && timerSecondsRemaining <= 0 {
                 // Timer finished — complete the set
@@ -1462,31 +1497,48 @@ struct TemplateWorkoutView: View {
     }
 
     private func sendWatchContext() {
-        // Find the next incomplete set, respecting superset round order
-        for group in exerciseSectionGroups {
-            if group.indices.count > 1 {
-                // Superset: find the first incomplete entry across rounds
-                let rounds = supersetRounds(for: group)
-                for round in rounds {
-                    for entry in round {
-                        let state = exerciseStates[entry.exerciseIndex]
-                        let set = state.sets[entry.setIndex]
-                        guard !set.isComplete else { continue }
-                        sendWatchExercise(state: state, setIndex: entry.setIndex)
-                        return
-                    }
-                }
-            } else if let idx = group.indices.first {
-                // Standalone exercise
-                let state = exerciseStates[idx]
-                if let next = state.sets.firstIndex(where: { !$0.isComplete }) {
-                    sendWatchExercise(state: state, setIndex: next)
-                    return
-                }
-            }
+        // The exercise being worked on first (possibly out of template order),
+        // then the first unfinished one in order — which picks up anything skipped.
+        if let focusExerciseID,
+           let focusIndex = exerciseStates.firstIndex(where: { $0.id == focusExerciseID }),
+           let group = exerciseSectionGroups.first(where: { $0.indices.contains(focusIndex) }),
+           sendFirstIncompleteSet(in: group) {
+            return
+        }
+        for group in exerciseSectionGroups where sendFirstIncompleteSet(in: group) {
+            return
         }
         // Everything is done: don't leave the watch showing the last set.
         phoneConnectivity.sendNoCurrentSet()
+    }
+
+    /// Sends the group's next incomplete set (superset round order). False if
+    /// the group is finished.
+    private func sendFirstIncompleteSet(in group: ExerciseSectionGroup) -> Bool {
+        if group.indices.count > 1 {
+            for round in supersetRounds(for: group) {
+                for entry in round where !exerciseStates[entry.exerciseIndex].sets[entry.setIndex].isComplete {
+                    sendWatchExercise(state: exerciseStates[entry.exerciseIndex], setIndex: entry.setIndex)
+                    return true
+                }
+            }
+        } else if let idx = group.indices.first,
+                  let next = exerciseStates[idx].sets.firstIndex(where: { !$0.isComplete }) {
+            sendWatchExercise(state: exerciseStates[idx], setIndex: next)
+            return true
+        }
+        return false
+    }
+
+    /// The user completed or edited this set: make its exercise the one the
+    /// watch follows. `resync` sends the watch its next set right away (callers
+    /// that go on to start rest or advance the round send it themselves).
+    private func workingOn(setID: UUID, resync: Bool = false) {
+        guard let (i, _) = locateSet(id: setID) else { return }
+        let id = exerciseStates[i].id
+        guard id != focusExerciseID else { return }
+        focusExerciseID = id
+        if resync && workoutStarted { sendWatchContext() }
     }
 
     private func sendWatchExercise(state: ExerciseState, setIndex: Int) {
@@ -1534,6 +1586,7 @@ struct TemplateWorkoutView: View {
             return
         }
         let setId = exerciseStates[i].sets[j].id
+        workingOn(setID: setId)
         let detected = detectedRepCounts[setId]
         exerciseStates[i].sets[j].actualReps = detected ?? exerciseStates[i].sets[j].targetReps
         detectedRepCounts.removeValue(forKey: setId)
@@ -1805,7 +1858,13 @@ struct TemplateWorkoutView: View {
         let weightKg = (userSettings?.bodyWeightLbs ?? 176) / 2.205
         let age = userSettings?.userAge ?? 30
         let isMale = userSettings?.isMale ?? true
-        let calories: Double? = if let avgHR {
+        // Prefer the watch's measured active energy (what Fitness shows); fall
+        // back to the heart-rate estimate for phone-only workouts.
+        let watchCalories = phoneConnectivity.watchActiveEnergy
+        let watchRecordedWorkout = phoneConnectivity.watchRecordedWorkout
+        let calories: Double? = if watchCalories > 0 {
+            watchCalories
+        } else if let avgHR {
             HeartRateManager.estimateCalories(
                 averageHR: avgHR,
                 durationMinutes: durationMinutes,
@@ -1849,19 +1908,21 @@ struct TemplateWorkoutView: View {
         let averageEffort = allRPEs.isEmpty ? nil : allRPEs.reduce(0, +) / Double(allRPEs.count)
         phoneConnectivity.sendWorkoutFinished(averageEffort: averageEffort)
 
-        // Save to HealthKit
+        // Save to HealthKit — unless the watch ran the workout session, in which
+        // case the watch has already saved it (with its own heart rate and
+        // energy) and a second copy would double-count in Fitness.
         let startTime = workoutStartTime ?? .now
         let endTime = Date.now
         let savedCalories = calories
         let savedAvgHR = avgHR
-        Task {
+        if !watchRecordedWorkout { Task {
             await heartRateManager.saveWorkoutToHealthKit(
                 start: startTime,
                 end: endTime,
                 calories: savedCalories,
                 averageHR: savedAvgHR
             )
-        }
+        } }
 
         // Detect changes to the template
         templateChanges = detectTemplateChanges()

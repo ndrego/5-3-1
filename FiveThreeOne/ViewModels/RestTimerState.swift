@@ -68,6 +68,7 @@ final class RestTimerState {
         recovered = false
         isRunning = true
         endDate = Date.now.addingTimeInterval(TimeInterval(seconds))
+        if let endDate { RestEndNotification.schedule(at: endDate) }
         // Scheduled on the main run loop, so the callback runs on the main thread.
         // assumeIsolated makes that explicit instead of touching main-actor state
         // from a nonisolated closure (a Swift 6 data race the compiler warns about).
@@ -101,6 +102,7 @@ final class RestTimerState {
     var deadline: Date? { isRunning ? endDate : nil }
 
     func stop() {
+        RestEndNotification.cancel()
         timer?.invalidate()
         timer = nil
         endDate = nil
@@ -115,6 +117,7 @@ final class RestTimerState {
         remainingSeconds = max(0, remainingSeconds + delta)
         if isRunning {
             endDate = Date.now.addingTimeInterval(TimeInterval(remainingSeconds))
+            if let endDate { RestEndNotification.schedule(at: endDate) }
         }
     }
 

@@ -36,19 +36,18 @@ struct StrongImporter {
         var rows: [StrongRow] = []
         var errors: [String] = []
 
-        let lines = csvString.components(separatedBy: .newlines)
-        guard lines.count > 1 else {
+        let records = parseRecords(csvString)
+        guard records.count > 1 else {
             return ([], ["CSV file is empty or has no data rows"])
         }
 
-        // Skip header line
-        for (lineIndex, line) in lines.dropFirst().enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
+        // Skip header record
+        for (index, fields) in records.dropFirst().enumerated() {
+            let recordNumber = index + 2
+            if fields.allSatisfy(\.isEmpty) { continue }
 
-            let fields = parseCSVLine(trimmed)
             guard fields.count >= 7 else {
-                errors.append("Line \(lineIndex + 2): expected at least 7 fields, got \(fields.count)")
+                errors.append("Row \(recordNumber): expected at least 7 fields, got \(fields.count)")
                 continue
             }
 
@@ -56,7 +55,7 @@ struct StrongImporter {
             if fields[4].lowercased().contains("rest") { continue }
 
             guard let date = parseDate(fields[0]) else {
-                errors.append("Line \(lineIndex + 2): invalid date '\(fields[0])'")
+                errors.append("Row \(recordNumber): invalid date '\(fields[0].prefix(40))'")
                 continue
             }
 
@@ -65,14 +64,14 @@ struct StrongImporter {
                 workoutName: fields[1],
                 duration: fields[2],
                 exerciseName: fields[3],
-                setOrder: Int(fields[4]) ?? Int(Double(fields[4]) ?? 1),
-                weight: Double(fields[5]) ?? 0,
-                reps: Int(fields[6]) ?? Int(Double(fields[6]) ?? 0),
-                distance: fields.count > 7 ? Double(fields[7]) ?? 0 : 0,
-                seconds: fields.count > 8 ? (Int(fields[8]) ?? Int(Double(fields[8]) ?? 0)) : 0,
+                setOrder: number(fields[4], in: 0...10_000).map { Int($0) } ?? 1,
+                weight: number(fields[5], in: 0...5_000) ?? 0,
+                reps: number(fields[6], in: 0...10_000).map { Int($0) } ?? 0,
+                distance: fields.count > 7 ? number(fields[7], in: 0...1_000_000) ?? 0 : 0,
+                seconds: fields.count > 8 ? number(fields[8], in: 0...86_400).map { Int($0) } ?? 0 : 0,
                 notes: fields.count > 9 ? fields[9] : "",
                 workoutNotes: fields.count > 10 ? fields[10] : "",
-                rpe: fields.count > 11 ? Double(fields[11]) : nil
+                rpe: fields.count > 11 ? number(fields[11], in: 0...10) : nil
             )
             rows.append(row)
         }
@@ -80,24 +79,64 @@ struct StrongImporter {
         return (rows, errors)
     }
 
-    /// Parse a CSV line respecting quoted fields
-    static func parseCSVLine(_ line: String) -> [String] {
-        var fields: [String] = []
-        var current = ""
-        var inQuotes = false
+    /// A finite number within `range`, or nil. Rejects "nan", "inf", "1e300" and
+    /// the like, which would otherwise trap later when converted to Int.
+    static func number(_ field: String, in range: ClosedRange<Double>) -> Double? {
+        guard let value = Double(field), value.isFinite, range.contains(value) else { return nil }
+        return value
+    }
 
-        for char in line {
-            if char == "\"" {
-                inQuotes.toggle()
-            } else if char == "," && !inQuotes {
-                fields.append(current.trimmingCharacters(in: .whitespaces))
-                current = ""
+    /// Split CSV text into records of fields. Quoted fields may contain commas,
+    /// line breaks (Strong notes often do) and doubled quotes ("").
+    static func parseRecords(_ csv: String) -> [[String]] {
+        var records: [[String]] = []
+        var fields: [String] = []
+        var field = ""
+        var inQuotes = false
+        var chars = csv.makeIterator()
+        var pending: Character?
+
+        func endField() {
+            fields.append(field.trimmingCharacters(in: .whitespaces))
+            field = ""
+        }
+        func endRecord() {
+            endField()
+            records.append(fields)
+            fields = []
+        }
+
+        while let char = pending ?? chars.next() {
+            pending = nil
+            if inQuotes {
+                if char == "\"" {
+                    let next = chars.next()
+                    if next == "\"" {
+                        field.append("\"")
+                    } else {
+                        inQuotes = false
+                        pending = next
+                    }
+                } else {
+                    field.append(char)
+                }
+            } else if char == "\"" {
+                inQuotes = true
+            } else if char == "," {
+                endField()
+            } else if char.isNewline {
+                endRecord()
             } else {
-                current.append(char)
+                field.append(char)
             }
         }
-        fields.append(current.trimmingCharacters(in: .whitespaces))
-        return fields
+        if !field.isEmpty || !fields.isEmpty { endRecord() }
+        return records
+    }
+
+    /// Parse a single CSV line respecting quoted fields.
+    static func parseCSVLine(_ line: String) -> [String] {
+        parseRecords(line).first ?? [""]
     }
 
     private static let dateFormatter: DateFormatter = {
@@ -116,21 +155,14 @@ struct StrongImporter {
         let lower = string.lowercased().trimmingCharacters(in: .whitespaces)
         var totalSeconds = 0
 
-        // Match hours
-        if let hRange = lower.range(of: #"(\d+)\s*h"#, options: .regularExpression) {
-            let numStr = lower[hRange].filter(\.isNumber)
-            totalSeconds += (Int(numStr) ?? 0) * 3600
+        // Each component is capped so absurd values can't overflow.
+        func component(_ pattern: String, max limit: Int) -> Int {
+            guard let range = lower.range(of: pattern, options: .regularExpression) else { return 0 }
+            return min(Int(lower[range].filter(\.isNumber)) ?? 0, limit)
         }
-        // Match minutes
-        if let mRange = lower.range(of: #"(\d+)\s*m"#, options: .regularExpression) {
-            let numStr = lower[mRange].filter(\.isNumber)
-            totalSeconds += (Int(numStr) ?? 0) * 60
-        }
-        // Match seconds
-        if let sRange = lower.range(of: #"(\d+)\s*s"#, options: .regularExpression) {
-            let numStr = lower[sRange].filter(\.isNumber)
-            totalSeconds += Int(numStr) ?? 0
-        }
+        totalSeconds += component(#"(\d+)\s*h"#, max: 48) * 3600
+        totalSeconds += component(#"(\d+)\s*m"#, max: 59) * 60
+        totalSeconds += component(#"(\d+)\s*s"#, max: 59)
 
         return totalSeconds
     }
@@ -172,13 +204,20 @@ struct StrongImporter {
     static func importCSV(_ csvString: String, context: ModelContext) -> ImportResult {
         let (rows, parseErrors) = parseCSV(csvString)
 
-        // Clear previously imported workouts (cycle 0 = imported data)
-        let importedPredicate = #Predicate<CompletedWorkout> { $0.cycleNumber == 0 }
+        // Nothing usable (wrong file, garbage): change nothing.
+        guard !rows.isEmpty else {
+            return ImportResult(workoutsImported: 0, setsImported: 0, exercisesFound: [],
+                                unmappedExercises: [], errors: parseErrors.isEmpty ? ["No workouts found in this file."] : parseErrors)
+        }
+
+        // Re-importing replaces only the sessions in this file (matched by
+        // Strong's session timestamp), so nothing else is ever deleted — not
+        // other imported history, and not workouts recorded in this app.
+        let sessionDates = Set(rows.map(\.date))
+        let importedPredicate = #Predicate<CompletedWorkout> { $0.cycleNumber == 0 && $0.weekNumber == 0 }
         let importedDescriptor = FetchDescriptor<CompletedWorkout>(predicate: importedPredicate)
-        if let existing = try? context.fetch(importedDescriptor) {
-            for workout in existing {
-                context.delete(workout)
-            }
+        for workout in (try? context.fetch(importedDescriptor)) ?? [] where sessionDates.contains(workout.date) {
+            context.delete(workout)
         }
 
         // Build set of known exercise names from our library for name normalization

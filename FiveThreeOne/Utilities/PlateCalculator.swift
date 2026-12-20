@@ -34,11 +34,12 @@ struct PlateCalculator {
     ) -> PlateResult {
         let weightPerSide = (totalWeight - barWeight) / 2.0
 
-        guard weightPerSide > 0 else {
+        guard weightPerSide.isFinite, weightPerSide > 0 else {
             return PlateResult(plates: [], totalWeight: barWeight, targetWeight: totalWeight)
         }
 
-        let sorted = availablePlates.sorted(by: >)
+        // Zero/negative/NaN plates would make the loop below never finish.
+        let sorted = availablePlates.filter { $0.isFinite && $0 > 0 }.sorted(by: >)
         var remaining = weightPerSide
         var plates: [Double] = []
 

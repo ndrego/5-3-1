@@ -178,8 +178,10 @@ struct WatchHomeView: View {
                     .fontWeight(.bold)
             }
 
-            if workoutManager.exerciseTimerRunning {
-                Text("\(workoutManager.exerciseTimerRemaining)s")
+            if workoutManager.exerciseTimerRunning, let end = workoutManager.exerciseTimerEndsAt {
+                // Drawn by the system, so it keeps counting in always-on mode
+                // without waking the app.
+                Text(timerInterval: Date.now...max(end, .now), countsDown: true)
                     .font(.title)
                     .fontWeight(.bold)
                     .foregroundStyle(.orange)
@@ -230,6 +232,8 @@ struct WatchHomeView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
+                // Double tap (pinch) logs the set: one-handed with a dumbbell.
+                .handGestureShortcut(.primaryAction)
             }
 
             // Inline HR
@@ -262,16 +266,19 @@ struct WatchHomeView: View {
             ZStack {
                 Circle()
                     .stroke(Color.gray.opacity(0.3), lineWidth: 5)
-                Circle()
-                    .trim(from: 0, to: workoutManager.timerProgress)
-                    .stroke(
-                        workoutManager.recovered ? Color.green : Color.blue,
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
+                // Once a second normally, once a minute in always-on mode.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Circle()
+                        .trim(from: 0, to: workoutManager.timerProgress(at: context.date))
+                        .stroke(
+                            workoutManager.recovered ? Color.green : Color.blue,
+                            style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                }
 
                 VStack(spacing: 1) {
-                    Text(workoutManager.formattedRemaining)
+                    Text(timerInterval: Date.now...max(workoutManager.restEndsAt ?? .now, .now), countsDown: true)
                         .font(.title3)
                         .fontWeight(.bold)
                         .monospacedDigit()

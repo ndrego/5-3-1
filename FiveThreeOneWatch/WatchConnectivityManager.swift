@@ -30,9 +30,53 @@ final class WatchConnectivityManager {
         guard delegateHelper == nil, WCSession.isSupported() else { return }
         let helper = WCSessionDelegateHelper(manager: self)
         self.delegateHelper = helper
+        // Workout callbacks don't depend on which workout runs, so wire them
+        // once — before any session can start or be recovered.
+        workoutManager?.onHeartRateUpdate = { [weak self] bpm in
+            self?.sendHeartRate(bpm)
+        }
+        workoutManager?.onRemoteMessage = { message in helper.route(message) }
         let session = WCSession.default
         session.delegate = helper
         session.activate()
+    }
+
+    // MARK: - Sessions started before the phone's state arrives
+
+    private var unclaimedSessionTask: Task<Void, Never>?
+
+    /// The phone launched this app to start its workout (HKHealthStore
+    /// startWatchApp): start the session right away so heart rate and
+    /// mirroring are running before the phone's state arrives and claims it.
+    func startSessionForPhoneWorkout() {
+        guard let workoutManager, !workoutManager.workoutActive else { return }
+        workoutManager.startWorkoutSession()
+        requestState()
+        expireUnclaimedSession(save: false)
+    }
+
+    /// watchOS relaunched the app with a workout still running.
+    func recoverSession() async {
+        await workoutManager?.recoverWorkoutSession()
+        guard workoutManager?.hasRunningSession == true else { return }
+        // The phone's last state (application context) normally arrives with
+        // activation and claims it; ask in case it changed.
+        if let lastState { self.lastState = nil; apply(lastState) }
+        requestState()
+        expireUnclaimedSession(save: true)
+    }
+
+    /// If no active workout from the phone claims the session within two
+    /// minutes, end it so it doesn't run (and drain the battery) forever.
+    private func expireUnclaimedSession(save: Bool) {
+        unclaimedSessionTask?.cancel()
+        unclaimedSessionTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(120))
+            guard !Task.isCancelled, let self, let workoutManager = self.workoutManager,
+                  !workoutManager.workoutActive else { return }
+            print("[WC] No phone workout claimed the session; ending it")
+            workoutManager.endUnclaimedSession(save: save)
+        }
     }
 
     /// Ask the phone for its current state (e.g. when the watch app comes back
@@ -216,14 +260,9 @@ final class WatchConnectivityManager {
     private func startWorkout(id: String) {
         guard let workoutManager, !workoutManager.workoutActive else { return }
         print("[WC] startWorkout \(id)")
+        unclaimedSessionTask?.cancel()
         workoutManager.workoutActive = true
         workoutManager.activeWorkoutID = id
-        workoutManager.onHeartRateUpdate = { [weak self] bpm in
-            self?.sendHeartRate(bpm)
-        }
-        if let helper = delegateHelper {
-            workoutManager.onRemoteMessage = { message in helper.route(message) }
-        }
         workoutManager.startWorkoutSession()
     }
 
