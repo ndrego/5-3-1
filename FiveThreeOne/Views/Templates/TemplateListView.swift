@@ -54,49 +54,16 @@ struct TemplateListView: View {
                         description: Text("Create a workout template to get started.")
                     )
                 } else {
-                    Section {
-                        ForEach(templates) { template in
-                            Button {
-                                selectedTemplate = template
-                            } label: {
-                                templateCardContent(template)
+                    ForEach(templateSections, id: \.kind) { section in
+                        Section {
+                            ForEach(section.templates) { template in
+                                templateRow(template)
                             }
-                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                            .contextMenu {
-                                Button {
-                                    selectedTemplate = template
-                                } label: {
-                                    Label("Start Workout", systemImage: "play.fill")
-                                }
-                                Button {
-                                    editingTemplate = template
-                                } label: {
-                                    Label("Edit Template", systemImage: "pencil")
-                                }
-                                Button {
-                                    duplicateTemplate(template)
-                                } label: {
-                                    Label("Duplicate", systemImage: "doc.on.doc")
-                                }
-                                Button(role: .destructive) {
-                                    modelContext.delete(template)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button("Delete", role: .destructive) {
-                                    modelContext.delete(template)
-                                }
-                            }
-                            .swipeActions(edge: .leading) {
-                                Button {
-                                    editingTemplate = template
-                                } label: {
-                                    Label("Edit", systemImage: "pencil")
-                                }
-                                .tint(.orange)
-                            }
+                        } header: {
+                            Text(section.kind.title)
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .accessibilityIdentifier("template-section-\(section.kind.title)")
                         }
                     }
                 }
@@ -199,6 +166,65 @@ struct TemplateListView: View {
         )
         modelContext.insert(copy)
         editingTemplate = copy
+    }
+
+    // MARK: - Sections
+
+    /// Templates grouped by kind. With 5/3/1 turned off, rep-range templates
+    /// come first and 5/3/1 ones go last (still there to use).
+    private var templateSections: [(kind: WorkoutTemplate.Kind, templates: [WorkoutTemplate])] {
+        let order: [WorkoutTemplate.Kind] = showFiveThreeOne
+            ? [.fiveThreeOne, .repRange, .other]
+            : [.repRange, .other, .fiveThreeOne]
+        let grouped = Dictionary(grouping: templates, by: \.kind)
+        return order.compactMap { kind in
+            guard let list = grouped[kind], !list.isEmpty else { return nil }
+            return (kind, list)
+        }
+    }
+
+    private func templateRow(_ template: WorkoutTemplate) -> some View {
+        Button {
+            selectedTemplate = template
+        } label: {
+            templateCardContent(template)
+        }
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .contextMenu {
+            Button {
+                selectedTemplate = template
+            } label: {
+                Label("Start Workout", systemImage: "play.fill")
+            }
+            Button {
+                editingTemplate = template
+            } label: {
+                Label("Edit Template", systemImage: "pencil")
+            }
+            Button {
+                duplicateTemplate(template)
+            } label: {
+                Label("Duplicate", systemImage: "doc.on.doc")
+            }
+            Button(role: .destructive) {
+                modelContext.delete(template)
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Delete", role: .destructive) {
+                modelContext.delete(template)
+            }
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                editingTemplate = template
+            } label: {
+                Label("Edit", systemImage: "pencil")
+            }
+            .tint(.orange)
+        }
     }
 
     // MARK: - Week Picker

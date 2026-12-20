@@ -24,6 +24,25 @@ final class WorkoutTemplate {
         exerciseEntries.compactMap { $0.lift }
     }
 
+    enum Kind: CaseIterable {
+        case fiveThreeOne, repRange, other
+
+        var title: String {
+            switch self {
+            case .fiveThreeOne: "5/3/1"
+            case .repRange: "Rep Ranges"
+            case .other: "Other"
+            }
+        }
+    }
+
+    /// 5/3/1 if it has any main lift; rep-range if any exercise has a rep range.
+    var kind: Kind {
+        if !mainLifts.isEmpty { return .fiveThreeOne }
+        if exerciseEntries.contains(where: { $0.repRange != nil }) { return .repRange }
+        return .other
+    }
+
     static func seedDefaults(in context: ModelContext) {
         let descriptor = FetchDescriptor<WorkoutTemplate>()
         let count = (try? context.fetchCount(descriptor)) ?? 0

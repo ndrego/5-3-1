@@ -181,6 +181,25 @@ final class RepRangeTemplateTests: XCTestCase {
         XCTAssertEqual(deadliftDay.exerciseEntries.first { $0.exerciseName == "Deadlift" }?.warmupSets, false)
     }
 
+    func testTemplateKind() {
+        let fiveThreeOne = WorkoutTemplate(name: "A", exerciseEntries: [
+            TemplateExerciseEntry(exerciseName: "Squat", mainLift: "squat"),
+            TemplateExerciseEntry(exerciseName: "Curl", defaultReps: 8, repRangeMax: 12),
+        ])
+        let reps = WorkoutTemplate(name: "B", exerciseEntries: [
+            TemplateExerciseEntry(exerciseName: "Squat", defaultReps: 6, repRangeMax: 8),
+        ])
+        let other = WorkoutTemplate(name: "C", exerciseEntries: [
+            TemplateExerciseEntry(exerciseName: "Curl", defaultReps: 10),
+        ])
+        XCTAssertEqual(fiveThreeOne.kind, .fiveThreeOne)
+        XCTAssertEqual(reps.kind, .repRange)
+        XCTAssertEqual(other.kind, .other)
+        XCTAssertTrue(WorkoutTemplate.repRangeTemplates().allSatisfy {
+            WorkoutTemplate(name: $0.name, exerciseEntries: $0.entries).kind == .repRange
+        })
+    }
+
     func testEntryWithoutMaxHasNoRange() {
         XCTAssertNil(TemplateExerciseEntry(exerciseName: "Curl", defaultReps: 10).repRange)
         XCTAssertNil(TemplateExerciseEntry(exerciseName: "Squat", mainLift: "squat", defaultReps: 8, repRangeMax: 12).repRange)

@@ -22,6 +22,11 @@ final class RepRangeTemplateUITests: XCTestCase {
         XCTAssertTrue(addTemplates.waitForExistence(timeout: 3))
         addTemplates.tap()
 
+        XCTAssertTrue(app.staticTexts["template-section-5/3/1"].waitForExistence(timeout: 3))
+        let repsHeader = app.staticTexts["template-section-Rep Ranges"]
+        if !repsHeader.exists { app.swipeUp() }
+        XCTAssertTrue(repsHeader.waitForExistence(timeout: 3), "rep-range templates get their own section")
+
         let template = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Squat + OHP (Reps)")).firstMatch
         if !template.waitForExistence(timeout: 3) { app.swipeUp() }
         XCTAssertTrue(template.waitForExistence(timeout: 3), "rep-range template should be listed")
