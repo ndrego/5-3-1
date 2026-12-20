@@ -13,7 +13,15 @@ xcodebuild -project FiveThreeOne.xcodeproj -scheme FiveThreeOne -destination 'pl
 
 # Open in Xcode
 open FiveThreeOne.xcodeproj
+
+# Unit tests (~1 min)
+xcodebuild -project FiveThreeOne.xcodeproj -scheme FiveThreeOneTests -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+
+# UI regression tests, 4 simulators in parallel (~5 min; skips the screenshot generator)
+xcodebuild -project FiveThreeOne.xcodeproj -scheme ScreenshotTests -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -parallel-testing-enabled YES -parallel-testing-worker-count 4 test -skip-testing:ScreenshotTests/ScreenshotTests
 ```
+
+UI tests launch with `-UITests` (in-memory demo data, no permission prompts, no saved in-progress workout). Prefer `waitForExistence` over `sleep`; keep test classes small so parallel runs balance.
 
 ## Architecture
 - **SwiftUI + SwiftData**, MVVM where needed (simple views bind directly to models)
