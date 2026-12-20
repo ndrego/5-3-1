@@ -107,8 +107,8 @@ struct WatchHomeView: View {
             }
 
             Text(BuildInfo.display)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
                 .accessibilityIdentifier("watch-build")
         }
     }
