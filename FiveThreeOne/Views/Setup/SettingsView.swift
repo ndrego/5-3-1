@@ -275,6 +275,8 @@ struct SettingsView: View {
                         .accessibilityIdentifier("phone-build")
                     LabeledContent("Watch app", value: PhoneConnectivityManager.shared.watchBuild ?? "Not seen yet")
                         .accessibilityIdentifier("watch-build")
+                    LabeledContent("Live watch sync", value: PhoneConnectivityManager.shared.isMirrored ? "Workout mirroring" : "Watch messages")
+                        .accessibilityIdentifier("watch-sync-link")
                 } header: {
                     Text("About")
                 } footer: {

@@ -18,6 +18,15 @@ final class WatchWorkoutManager {
 
     // Callback for sending HR to the phone
     var onHeartRateUpdate: ((Double) -> Void)?
+    /// Handler for messages the phone sends over the mirrored workout session.
+    var onRemoteMessage: (@Sendable ([String: Any]) -> Void)?
+
+    /// The running workout session, when it is mirrored to the phone (the live
+    /// sync channel that works with the screen off).
+    var mirrorChannel: WorkoutSessionHelper? {
+        guard let sessionHelper, sessionHelper.isMirroring else { return nil }
+        return sessionHelper
+    }
 
     // Current exercise context
     var currentSetID: String = ""
@@ -74,10 +83,16 @@ final class WatchWorkoutManager {
         }
 
         let helper = WorkoutSessionHelper()
+        helper.onRemoteMessage = onRemoteMessage
         self.sessionHelper = helper
         helper.start()
         startHRPolling()
         #endif
+    }
+
+    /// Retry mirroring (e.g. the iPhone was out of range when the workout started).
+    func ensureMirroring() {
+        sessionHelper?.startMirroring()
     }
 
     /// Stop the HKWorkoutSession when the workout finishes.
@@ -321,8 +336,64 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
                     print("Builder begin collection error: \(error)")
                 }
             }
+            startMirroring()
         } catch {
             print("Failed to start workout session: \(error)")
+        }
+    }
+
+    // MARK: - Mirroring to iPhone
+
+    private var _isMirroring = false
+    private var mirroringInFlight = false
+    private let mirrorLock = NSLock()
+
+    /// Mirror the session to the iPhone so heart rate reaches it through
+    /// HealthKit's own channel, which keeps running with the watch screen off
+    /// (WatchConnectivity messages stall then). Safe to call repeatedly: it does
+    /// nothing while mirroring is running or being started.
+    func startMirroring() {
+        guard let session, session.state != .ended, session.state != .stopped else { return }
+        mirrorLock.lock()
+        let skip = _isMirroring || mirroringInFlight
+        if !skip { mirroringInFlight = true }
+        mirrorLock.unlock()
+        guard !skip else { return }
+
+        session.startMirroringToCompanionDevice { [weak self] success, error in
+            guard let self else { return }
+            self.mirrorLock.lock()
+            self.mirroringInFlight = false
+            self._isMirroring = success
+            self.mirrorLock.unlock()
+            if let error {
+                print("[Mirror] start failed: \(error.localizedDescription)")
+            } else {
+                print("[Mirror] mirroring to iPhone")
+            }
+        }
+    }
+
+    var isMirroring: Bool {
+        mirrorLock.lock()
+        defer { mirrorLock.unlock() }
+        return _isMirroring
+    }
+
+    /// Messages the phone sends over the mirror channel (decoded MirrorMessage
+    /// dictionaries). Set before `start()`; called on a HealthKit queue.
+    var onRemoteMessage: (@Sendable ([String: Any]) -> Void)?
+
+    /// Send an encoded MirrorMessage to the phone. `completion` gets false if
+    /// mirroring isn't running or HealthKit rejected the send.
+    func send(_ data: Data, via session: HKWorkoutSession? = nil, completion: @escaping @Sendable (Bool) -> Void) {
+        guard isMirroring, let session = session ?? self.session else {
+            completion(false)
+            return
+        }
+        session.sendToRemoteWorkoutSession(data: data) { success, error in
+            if let error { print("[Mirror] send failed: \(error.localizedDescription)") }
+            completion(success)
         }
     }
 
@@ -388,6 +459,20 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
         print("Workout session failed: \(error.localizedDescription)")
     }
 
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didDisconnectFromRemoteDeviceWithError error: Error?) {
+        mirrorLock.lock()
+        _isMirroring = false
+        mirrorLock.unlock()
+        print("[Mirror] iPhone disconnected: \(error?.localizedDescription ?? "no error")")
+    }
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didReceiveDataFromRemoteWorkoutSession data: [Data]) {
+        guard let handler = onRemoteMessage else { return }
+        for item in data {
+            if let message = MirrorMessage.decode(item) { handler(message) }
+        }
+    }
+
     // MARK: - HKLiveWorkoutBuilderDelegate
 
     nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
@@ -400,6 +485,12 @@ final class WorkoutSessionHelper: NSObject, HKWorkoutSessionDelegate, HKLiveWork
             hrLock.lock()
             _latestHR = bpm
             hrLock.unlock()
+            // Straight to the phone as soon as HealthKit delivers it (the 2 s
+            // poll only feeds the watch UI and the WatchConnectivity fallback).
+            if isMirroring, let session = workoutBuilder.workoutSession,
+               let data = MirrorMessage.encode(["type": "heartRate", "bpm": bpm]) {
+                send(data, via: session) { _ in }
+            }
         }
     }
 

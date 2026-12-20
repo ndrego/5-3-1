@@ -38,15 +38,15 @@ final class WatchConnectivityManager {
     /// Ask the phone for its current state (e.g. when the watch app comes back
     /// to the foreground). The reply arrives as a normal state snapshot.
     func requestState() {
-        delegateHelper?.send(["type": "requestState", "build": BuildInfo.display])
+        send(["type": "requestState", "build": BuildInfo.display])
     }
 
     func sendCompleteSet() {
-        let sent = delegateHelper?.send([
+        let sent = send([
             "type": "completeSet",
             "exerciseName": currentExerciseName ?? "",
             "setID": lastState?.setID ?? ""
-        ]) ?? false
+        ], hapticIfUndelivered: true)
         if !sent {
             // Phone unreachable: tell the user it didn't go through rather than
             // silently showing the same set again.
@@ -55,19 +55,22 @@ final class WatchConnectivityManager {
     }
 
     func sendStopTimer() {
-        delegateHelper?.send(["type": "stopTimer"])
+        send(["type": "stopTimer"])
     }
 
     func sendRepCount(_ count: Int) {
-        delegateHelper?.send(["type": "repCount", "repCount": count])
+        send(["type": "repCount", "repCount": count])
     }
 
+    /// Fallback route only: while mirrored, the session helper sends each
+    /// reading itself as soon as HealthKit delivers it.
     func sendHeartRate(_ bpm: Double) {
+        guard workoutManager?.mirrorChannel == nil else { return }
         delegateHelper?.send(["type": "heartRate", "bpm": bpm])
     }
 
     func sendCalibrationData(profileKey: String, magnitudes: [Double], timestamps: [Double]) {
-        delegateHelper?.send([
+        send([
             "type": "calibrationData",
             "profileKey": profileKey,
             "magnitudes": magnitudes,
@@ -81,6 +84,37 @@ final class WatchConnectivityManager {
             self?.sendCalibrationData(profileKey: profileKey, magnitudes: magnitudes, timestamps: timestamps)
         }
         repCountingManager?.startCalibration()
+    }
+
+    /// Send a live message to the phone: over the mirrored workout session when
+    /// there is one (works with the screen off), otherwise, or if that send
+    /// fails, as a WatchConnectivity message. Returns false only when there was
+    /// no route at all.
+    @discardableResult
+    private func send(_ message: [String: Any], hapticIfUndelivered: Bool = false) -> Bool {
+        if let mirror = workoutManager?.mirrorChannel, let data = MirrorMessage.encode(message) {
+            Self.sendViaMirror(data, on: mirror, hapticIfUndelivered: hapticIfUndelivered)
+            return true
+        }
+        return delegateHelper?.send(message) ?? false
+    }
+
+    /// `nonisolated` so the completion closure isn't main-actor isolated
+    /// (HealthKit calls it on a background queue).
+    nonisolated private static func sendViaMirror(_ data: Data, on mirror: WorkoutSessionHelper, hapticIfUndelivered: Bool) {
+        mirror.send(data) { success in
+            guard !success else { return }
+            let session = WCSession.default
+            if session.activationState == .activated, session.isReachable, let message = MirrorMessage.decode(data) {
+                session.sendMessage(message, replyHandler: nil) { error in
+                    print("WC send error: \(error.localizedDescription)")
+                }
+            } else if hapticIfUndelivered {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { WKInterfaceDevice.current().play(.failure) }
+                }
+            }
+        }
     }
 
     // MARK: - State sync
@@ -187,6 +221,9 @@ final class WatchConnectivityManager {
         workoutManager.onHeartRateUpdate = { [weak self] bpm in
             self?.sendHeartRate(bpm)
         }
+        if let helper = delegateHelper {
+            workoutManager.onRemoteMessage = { message in helper.route(message) }
+        }
         workoutManager.startWorkoutSession()
     }
 
@@ -203,7 +240,10 @@ final class WatchConnectivityManager {
     func handleReachabilityChanged(_ reachable: Bool) {
         let becameReachable = reachable && !isPhoneReachable
         isPhoneReachable = reachable
-        if becameReachable { requestState() }
+        if becameReachable {
+            requestState()
+            if workoutManager?.workoutActive == true { workoutManager?.ensureMirroring() }
+        }
     }
 }
 
@@ -257,6 +297,11 @@ final class WCSessionDelegateHelper: NSObject, WCSessionDelegate, @unchecked Sen
     }
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        route(message)
+    }
+
+    /// A message from the phone, over WatchConnectivity or the mirrored workout session.
+    func route(_ message: [String: Any]) {
         guard let type = message["type"] as? String else { return }
 
         if let state = WatchSyncState(dictionary: message) {

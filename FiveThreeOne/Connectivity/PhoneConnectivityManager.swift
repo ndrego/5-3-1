@@ -25,6 +25,10 @@ final class PhoneConnectivityManager: NSObject {
     var watchReportedRepCount: Int?
     var watchHeartRate: Double = 0
     var watchHeartRateUpdateCount: Int = 0
+    /// True while the watch's workout is mirrored to this phone, so live sync
+    /// goes over HealthKit's channel (see MirroredWorkoutReceiver).
+    var isMirrored = false
+    private var lastMirroredHeartRateAt: Date?
 
     // Calibration data received from watch
     var calibrationProfileKey: String?
@@ -42,6 +46,29 @@ final class PhoneConnectivityManager: NSObject {
 
     private static let workoutIDKey = "watchSync.workoutID"
     private static let sequenceKey = "watchSync.sequence"
+
+    /// Heart rate from the watch, by either route. While mirroring is delivering
+    /// readings, the WatchConnectivity copies are ignored so the two don't interleave.
+    func receiveHeartRate(_ bpm: Double, viaMirror: Bool) {
+        guard bpm > 0 else { return }
+        if viaMirror {
+            lastMirroredHeartRateAt = .now
+        } else if let last = lastMirroredHeartRateAt, Date.now.timeIntervalSince(last) < 15 {
+            return
+        }
+        watchHeartRate = bpm
+        watchHeartRateUpdateCount += 1
+    }
+
+    func setMirroring(_ active: Bool) {
+        isMirrored = active
+        if active {
+            // New channel: give the watch the full picture over it.
+            pushNow()
+        } else {
+            lastMirroredHeartRateAt = nil
+        }
+    }
 
     func activate() {
         guard !isActivated, WCSession.isSupported() else { return }
@@ -235,17 +262,34 @@ final class PhoneConnectivityManager: NSObject {
         } catch {
             print("WC context update error: \(error.localizedDescription)")
         }
-        if session.isReachable {
-            sendMessage(dict)
-        }
+        sendMessage(dict)
     }
 
+    /// Send a live message to the watch: over the mirrored workout session when
+    /// there is one (works with the watch screen off), otherwise, or if that
+    /// send fails, as a WatchConnectivity message.
     private func sendMessage(_ message: [String: Any]) {
+        if isMirrored, let data = MirrorMessage.encode(message) {
+            Self.sendViaMirror(data)
+            return
+        }
         guard let session, session.isReachable else {
             print("WC not reachable, message dropped: \(message["type"] as? String ?? "unknown")")
             return
         }
         Self.send(message, on: session)
+    }
+
+    /// `nonisolated` so the completion closure isn't main-actor isolated (HealthKit
+    /// calls it on a background queue).
+    nonisolated private static func sendViaMirror(_ data: Data) {
+        MirroredWorkoutReceiver.shared.send(data) { success in
+            guard !success else { return }
+            let session = WCSession.default
+            guard session.activationState == .activated, session.isReachable,
+                  let message = MirrorMessage.decode(data) else { return }
+            send(message, on: session)
+        }
     }
 
     /// `nonisolated` on purpose: WCSession calls the error handler on a background
@@ -284,6 +328,13 @@ extension PhoneConnectivityManager: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        Self.handleIncoming(message, viaMirror: false)
+    }
+}
+
+extension PhoneConnectivityManager {
+    /// A message from the watch, over WatchConnectivity or the mirrored workout session.
+    nonisolated static func handleIncoming(_ message: [String: Any], viaMirror: Bool) {
         let type = message["type"] as? String
         let repCount = message["repCount"] as? Int
         let bpm = message["bpm"] as? Double
@@ -294,35 +345,41 @@ extension PhoneConnectivityManager: WCSessionDelegate {
         let completeSetID = message["setID"] as? String
         let build = message["build"] as? String
         Task { @MainActor in
-            switch type {
-            case "requestState":
-                if let build, build != self.watchBuild {
-                    self.watchBuild = build
-                    UserDefaults.standard.set(build, forKey: Self.watchBuildKey)
-                }
-                self.pushNow()
-            case "completeSet":
-                self.watchRequestedCompleteSet = WatchCompleteSetRequest(
-                    exerciseName: completeSetExercise ?? "",
-                    setID: completeSetID.flatMap(UUID.init(uuidString:))
-                )
-            case "stopTimer":
-                self.watchRequestedStopTimer = true
-            case "repCount":
-                self.watchReportedRepCount = repCount
-            case "heartRate":
-                if let bpm {
-                    self.watchHeartRate = bpm
-                    self.watchHeartRateUpdateCount += 1
-                }
-            case "calibrationData":
-                self.calibrationProfileKey = profileKey
-                self.calibrationMagnitudes = magnitudes
-                self.calibrationTimestamps = timestamps
-                self.calibrationDataReceivedCount += 1
-            default:
-                break
+            let manager = PhoneConnectivityManager.shared
+            manager.handle(type: type, repCount: repCount, bpm: bpm, viaMirror: viaMirror,
+                           profileKey: profileKey, magnitudes: magnitudes, timestamps: timestamps,
+                           completeSetExercise: completeSetExercise, completeSetID: completeSetID, build: build)
+        }
+    }
+
+    private func handle(type: String?, repCount: Int?, bpm: Double?, viaMirror: Bool,
+                        profileKey: String?, magnitudes: [Double]?, timestamps: [Double]?,
+                        completeSetExercise: String?, completeSetID: String?, build: String?) {
+        switch type {
+        case "requestState":
+            if let build, build != self.watchBuild {
+                self.watchBuild = build
+                UserDefaults.standard.set(build, forKey: Self.watchBuildKey)
             }
+            self.pushNow()
+        case "completeSet":
+            self.watchRequestedCompleteSet = WatchCompleteSetRequest(
+                exerciseName: completeSetExercise ?? "",
+                setID: completeSetID.flatMap(UUID.init(uuidString:))
+            )
+        case "stopTimer":
+            self.watchRequestedStopTimer = true
+        case "repCount":
+            self.watchReportedRepCount = repCount
+        case "heartRate":
+            if let bpm { self.receiveHeartRate(bpm, viaMirror: viaMirror) }
+        case "calibrationData":
+            self.calibrationProfileKey = profileKey
+            self.calibrationMagnitudes = magnitudes
+            self.calibrationTimestamps = timestamps
+            self.calibrationDataReceivedCount += 1
+        default:
+            break
         }
     }
 }

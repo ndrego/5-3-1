@@ -28,6 +28,12 @@ struct FiveThreeOneApp: App {
         }
     }()
 
+    init() {
+        // Must be in place at launch: HealthKit may launch the app in the
+        // background just to hand over the watch's mirrored workout.
+        MirroredWorkoutReceiver.shared.install()
+    }
+
     var body: some Scene {
         WindowGroup {
             AppearanceWrapper()
