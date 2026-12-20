@@ -2,9 +2,11 @@ import XCTest
 
 /// Targeted regression tests for bugs that have actually occurred.
 /// Each test is named after the specific regression it prevents.
-final class WorkoutRegressionTests: XCTestCase {
+/// Shared setup and helpers; the tests live in the subclasses below,
+/// split so parallel test runs can spread them across simulators.
+class WorkoutRegressionTestCase: XCTestCase {
 
-    private var app: XCUIApplication!
+    var app: XCUIApplication!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -18,6 +20,119 @@ final class WorkoutRegressionTests: XCTestCase {
         app = nil
     }
 
+    // MARK: - Helpers
+
+    func dismissSystemAlerts() {
+        // Permission prompts are skipped in -UITests mode, so usually there's
+        // nothing here: check once, briefly, instead of 1 s per button label.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 0.5) else { return }
+        for label in ["Don't Allow", "OK", "Allow", "Not Now", "Dismiss"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
+        }
+    }
+
+    func navigateToWorkoutView() {
+        app.tabBars.buttons["Workout"].tap()
+        // Tap first template
+        for name in ["Squat + OHP", "Deadlift + Bench", "Squat", "Deadlift"] {
+            let button = app.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@", name)
+            ).firstMatch
+            if button.waitForExistence(timeout: 2) {
+                button.tap()
+                return
+            }
+        }
+        // Fallback: first cell
+        let firstCell = app.cells.firstMatch
+        if firstCell.waitForExistence(timeout: 3) {
+            firstCell.tap()
+        }
+    }
+
+    func startWorkout() {
+        let startBtn = app.buttons["Start Workout"]
+        if startBtn.waitForExistence(timeout: 5) {
+            startBtn.tap()
+            dismissSystemAlerts()
+        }
+    }
+
+    func cancelActiveWorkout() {
+        // Stop rest timer if running
+        let stopTimer = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS %@", "xmark.circle")
+        ).firstMatch
+        if stopTimer.exists { stopTimer.tap() }
+
+        let cancelBtn = app.buttons["Cancel Workout"]
+        if !cancelBtn.exists {
+            app.swipeUp()
+            app.swipeUp()
+            app.swipeUp()
+        }
+        if cancelBtn.waitForExistence(timeout: 3) {
+            cancelBtn.tap()
+            let discardBtn = app.buttons["Discard Workout"]
+            if discardBtn.waitForExistence(timeout: 3) {
+                discardBtn.tap()
+            }
+        }
+    }
+
+    @discardableResult
+    func navigateToWorkoutDetail() -> Bool {
+        app.tabBars.buttons["History"].tap()
+        let firstCell = app.cells.firstMatch
+        if firstCell.waitForExistence(timeout: 5) {
+            firstCell.tap()
+            let editButton = app.navigationBars.buttons["Edit"]
+            if editButton.waitForExistence(timeout: 5) {
+                return true
+            }
+        }
+
+        // Fallback: try tapping workout name text
+        for name in ["Squat + OHP", "Deadlift + Bench"] {
+            let text = app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", name)
+            ).firstMatch
+            if text.waitForExistence(timeout: 2) {
+                text.tap()
+                if app.navigationBars.buttons["Edit"].waitForExistence(timeout: 3) {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    /// Read exercise count from the hidden accessibility element or exercise name buttons
+    func exerciseCount() -> Int {
+        // Try hidden text element first (searches all element types)
+        for elementType in [app.staticTexts, app.otherElements] {
+            let countElements = elementType.matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", "exercise-count-")
+            )
+            if countElements.count > 0 {
+                let id = countElements.firstMatch.identifier
+                if let numStr = id.split(separator: "-").last, let num = Int(numStr) {
+                    return num
+                }
+            }
+        }
+
+        // Fallback: count exercise name buttons in headers
+        return app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "exercise-name-")
+        ).count
+    }
+}
+
+final class WorkoutRegressionTests: WorkoutRegressionTestCase {
     // MARK: - Superset Regressions
 
     /// Regression: Creating a superset used to cause exercises to disappear.
@@ -58,7 +173,6 @@ final class WorkoutRegressionTests: XCTestCase {
         let pickerButtons = app.cells
         if pickerButtons.count > 0 {
             pickerButtons.firstMatch.tap()
-            sleep(1)
         } else {
             // Cancel if no exercises available to link
             app.buttons["Cancel"].tap()
@@ -102,7 +216,6 @@ final class WorkoutRegressionTests: XCTestCase {
             let pickerButtons = app.cells
             if pickerButtons.count > 0 {
                 pickerButtons.firstMatch.tap()
-                sleep(1)
             } else {
                 app.buttons["Cancel"].tap()
                 cancelActiveWorkout()
@@ -117,8 +230,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         if unlinkBtn.waitForExistence(timeout: 3) {
             unlinkBtn.tap()
-            sleep(1)
-
             let countAfter = exerciseCount()
             XCTAssertEqual(countAfter, countBefore,
                 "Exercise count should be preserved after unlinking superset")
@@ -219,16 +330,11 @@ final class WorkoutRegressionTests: XCTestCase {
         // Get the button's identifier before completing
         let btnId = completeBtn.identifier
         completeBtn.tap()
-        sleep(1)
-
         // Scroll down and back up
         app.swipeUp()
         app.swipeUp()
-        sleep(1)
         app.swipeDown()
         app.swipeDown()
-        sleep(1)
-
         // The same set button should still exist (state preserved)
         let sameBtnAfterScroll = app.buttons[btnId]
         XCTAssertTrue(sameBtnAfterScroll.waitForExistence(timeout: 5),
@@ -237,6 +343,9 @@ final class WorkoutRegressionTests: XCTestCase {
         cancelActiveWorkout()
     }
 
+}
+
+final class WorkoutRegressionSaveTests: WorkoutRegressionTestCase {
     // MARK: - Exercise Removal Regressions
 
     /// Regression: Removing an exercise could corrupt the exerciseStates array,
@@ -273,8 +382,6 @@ final class WorkoutRegressionTests: XCTestCase {
             return
         }
         confirmRemove.tap()
-        sleep(1)
-
         // Exercise count should decrease by exactly 1
         let countAfter = exerciseCount()
         XCTAssertEqual(countAfter, countBefore - 1,
@@ -306,7 +413,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         if completeBtn.waitForExistence(timeout: 5) {
             completeBtn.tap()
-            sleep(1)
         }
 
         // Scroll to and tap Finish Workout
@@ -337,7 +443,6 @@ final class WorkoutRegressionTests: XCTestCase {
         ).firstMatch
         if completeBtn.waitForExistence(timeout: 5) {
             completeBtn.tap()
-            sleep(1)
         }
 
         // Finish workout
@@ -358,8 +463,6 @@ final class WorkoutRegressionTests: XCTestCase {
         let firstCell = app.cells.firstMatch
         guard firstCell.waitForExistence(timeout: 5) else { return }
         firstCell.tap()
-        sleep(1)
-
         let startBtn = app.buttons["Start Workout"]
         guard startBtn.waitForExistence(timeout: 5) else { return }
 
@@ -407,8 +510,6 @@ final class WorkoutRegressionTests: XCTestCase {
         }
 
         addSetBtn.tap()
-        sleep(1)
-
         // Read set count after
         var setCountAfter = 0
         let exerciseNamesAfter = app.buttons.matching(
@@ -434,6 +535,9 @@ final class WorkoutRegressionTests: XCTestCase {
         cancelActiveWorkout()
     }
 
+}
+
+final class WorkoutRegressionInputTests: WorkoutRegressionTestCase {
     // MARK: - Weight/Reps Input Regressions
 
     /// Regression: Weight field would reset to original value when the view
@@ -455,8 +559,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         // Tap to focus the field
         weightField.tap()
-        sleep(1)
-
         // Clear and type a new value
         // Select all existing text first
         weightField.press(forDuration: 1.0) // long press to select
@@ -501,7 +603,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         // Tap and type a distinctive value
         accWeight.tap()
-        sleep(1)
         accWeight.press(forDuration: 1.0)
         let selectAll = app.menuItems["Select All"]
         if selectAll.waitForExistence(timeout: 2) {
@@ -512,15 +613,10 @@ final class WorkoutRegressionTests: XCTestCase {
         // Dismiss keyboard to commit the value
         let doneButton = app.toolbars.buttons["Done"]
         if doneButton.exists { doneButton.tap() }
-        sleep(1)
-
         // Scroll away and back
         app.swipeDown()
         app.swipeDown()
-        sleep(1)
         app.swipeUp()
-        sleep(1)
-
         // Re-find the field and verify value persisted
         let accWeightAfter = app.textFields.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "acc-weight-")
@@ -555,7 +651,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         // Tap and type
         accReps.tap()
-        sleep(1)
         accReps.press(forDuration: 1.0)
         let selectAll = app.menuItems["Select All"]
         if selectAll.waitForExistence(timeout: 2) {
@@ -566,8 +661,6 @@ final class WorkoutRegressionTests: XCTestCase {
         // Dismiss keyboard
         let doneButton = app.toolbars.buttons["Done"]
         if doneButton.exists { doneButton.tap() }
-        sleep(1)
-
         // Verify the value was accepted
         let fieldValue = accReps.value as? String ?? ""
         XCTAssertTrue(fieldValue.contains("12"),
@@ -586,8 +679,6 @@ final class WorkoutRegressionTests: XCTestCase {
         let editButton = app.navigationBars.buttons["Edit"]
         guard editButton.waitForExistence(timeout: 5) else { return }
         editButton.tap()
-        sleep(1)
-
         // Find an edit weight field
         let editWeight = app.textFields.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "edit-weight-")
@@ -605,7 +696,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         // Tap and modify
         editWeight.tap()
-        sleep(1)
         editWeight.press(forDuration: 1.0)
         let selectAll = app.menuItems["Select All"]
         if selectAll.waitForExistence(timeout: 2) {
@@ -616,8 +706,6 @@ final class WorkoutRegressionTests: XCTestCase {
         // Dismiss keyboard
         let kbDone = app.toolbars.buttons["Done"]
         if kbDone.exists { kbDone.tap() }
-        sleep(1)
-
         // Verify the field shows the new value
         let newValue = editWeight.value as? String ?? ""
         XCTAssertTrue(newValue.contains("315"),
@@ -635,8 +723,6 @@ final class WorkoutRegressionTests: XCTestCase {
         let editButton = app.navigationBars.buttons["Edit"]
         guard editButton.waitForExistence(timeout: 5) else { return }
         editButton.tap()
-        sleep(1)
-
         let editReps = app.textFields.matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "edit-reps-")
         ).firstMatch
@@ -648,7 +734,6 @@ final class WorkoutRegressionTests: XCTestCase {
         }
 
         editReps.tap()
-        sleep(1)
         editReps.press(forDuration: 1.0)
         let selectAll = app.menuItems["Select All"]
         if selectAll.waitForExistence(timeout: 2) {
@@ -658,8 +743,6 @@ final class WorkoutRegressionTests: XCTestCase {
 
         let kbDone = app.toolbars.buttons["Done"]
         if kbDone.exists { kbDone.tap() }
-        sleep(1)
-
         let newValue = editReps.value as? String ?? ""
         XCTAssertTrue(newValue.contains("8"),
             "Edit reps field should show '8' after typing, but got '\(newValue)'")
@@ -668,123 +751,4 @@ final class WorkoutRegressionTests: XCTestCase {
         if navDone.exists { navDone.tap() }
     }
 
-    // MARK: - Helpers
-
-    private func dismissSystemAlerts() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Don't Allow", "OK", "Allow", "Not Now", "Dismiss"] {
-            let button = springboard.buttons[label]
-            if button.waitForExistence(timeout: 1) {
-                button.tap()
-            }
-        }
-    }
-
-    private func navigateToWorkoutView() {
-        app.tabBars.buttons["Workout"].tap()
-        sleep(1)
-
-        // Tap first template
-        for name in ["Squat + OHP", "Deadlift + Bench", "Squat", "Deadlift"] {
-            let button = app.buttons.matching(
-                NSPredicate(format: "label CONTAINS %@", name)
-            ).firstMatch
-            if button.waitForExistence(timeout: 2) {
-                button.tap()
-                sleep(2)
-                return
-            }
-        }
-        // Fallback: first cell
-        let firstCell = app.cells.firstMatch
-        if firstCell.waitForExistence(timeout: 3) {
-            firstCell.tap()
-            sleep(2)
-        }
-    }
-
-    private func startWorkout() {
-        let startBtn = app.buttons["Start Workout"]
-        if startBtn.waitForExistence(timeout: 5) {
-            startBtn.tap()
-            dismissSystemAlerts()
-            sleep(1)
-        }
-    }
-
-    private func cancelActiveWorkout() {
-        // Stop rest timer if running
-        let stopTimer = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS %@", "xmark.circle")
-        ).firstMatch
-        if stopTimer.exists { stopTimer.tap() }
-
-        let cancelBtn = app.buttons["Cancel Workout"]
-        if !cancelBtn.exists {
-            app.swipeUp()
-            app.swipeUp()
-            app.swipeUp()
-        }
-        if cancelBtn.waitForExistence(timeout: 3) {
-            cancelBtn.tap()
-            let discardBtn = app.buttons["Discard Workout"]
-            if discardBtn.waitForExistence(timeout: 3) {
-                discardBtn.tap()
-            }
-        }
-    }
-
-    @discardableResult
-    private func navigateToWorkoutDetail() -> Bool {
-        app.tabBars.buttons["History"].tap()
-        sleep(1)
-
-        let firstCell = app.cells.firstMatch
-        if firstCell.waitForExistence(timeout: 5) {
-            firstCell.tap()
-            sleep(2)
-
-            let editButton = app.navigationBars.buttons["Edit"]
-            if editButton.waitForExistence(timeout: 5) {
-                return true
-            }
-        }
-
-        // Fallback: try tapping workout name text
-        for name in ["Squat + OHP", "Deadlift + Bench"] {
-            let text = app.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS %@", name)
-            ).firstMatch
-            if text.waitForExistence(timeout: 2) {
-                text.tap()
-                sleep(2)
-                if app.navigationBars.buttons["Edit"].waitForExistence(timeout: 3) {
-                    return true
-                }
-            }
-        }
-
-        return false
-    }
-
-    /// Read exercise count from the hidden accessibility element or exercise name buttons
-    private func exerciseCount() -> Int {
-        // Try hidden text element first (searches all element types)
-        for elementType in [app.staticTexts, app.otherElements] {
-            let countElements = elementType.matching(
-                NSPredicate(format: "identifier BEGINSWITH %@", "exercise-count-")
-            )
-            if countElements.count > 0 {
-                let id = countElements.firstMatch.identifier
-                if let numStr = id.split(separator: "-").last, let num = Int(numStr) {
-                    return num
-                }
-            }
-        }
-
-        // Fallback: count exercise name buttons in headers
-        return app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "exercise-name-")
-        ).count
-    }
 }

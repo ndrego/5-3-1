@@ -2,9 +2,11 @@ import XCTest
 
 /// Regression UI tests for 531 Strength.
 /// Runs against demo-seeded data (via `-UITests` launch argument).
-final class UIRegressionTests: XCTestCase {
+/// Shared setup and helpers; the tests live in the subclasses below,
+/// split so parallel test runs can spread them across simulators.
+class UIRegressionTestCase: XCTestCase {
 
-    private var app: XCUIApplication!
+    var app: XCUIApplication!
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -26,6 +28,100 @@ final class UIRegressionTests: XCTestCase {
         app = nil
     }
 
+    // MARK: - Alert Helpers
+
+    /// Dismiss any system alerts (HealthKit, notifications, etc.)
+    func dismissSystemAlerts() {
+        // Permission prompts are skipped in -UITests mode, so usually there's
+        // nothing here: check once, briefly, instead of 1 s per button label.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.waitForExistence(timeout: 0.5) else { return }
+        for label in ["Don't Allow", "OK", "Allow", "Not Now", "Dismiss"] where alert.buttons[label].exists {
+            alert.buttons[label].tap()
+            return
+        }
+    }
+
+    /// Cancel an active workout via Cancel Workout → Discard Workout
+    func cancelActiveWorkout() {
+        let cancelButton = app.buttons["Cancel Workout"]
+        if !cancelButton.exists {
+            app.swipeUp()
+        }
+        if cancelButton.waitForExistence(timeout: 3) {
+            cancelButton.tap()
+            let discardButton = app.buttons["Discard Workout"]
+            if discardButton.waitForExistence(timeout: 3) {
+                discardButton.tap()
+            }
+        }
+    }
+
+    // MARK: - Navigation Helpers
+
+    /// Navigate to the workout view (TemplateWorkoutView) by tapping first template
+    func navigateToWorkoutView() {
+        app.tabBars.buttons["Workout"].tap()
+        // Demo data seeds templates like "Squat + OHP" and "Deadlift + Bench"
+        // Template list uses Button in a List — rendered as cells
+        // Try multiple strategies to find and tap a template
+
+        // Strategy 1: Find button by known template name from demo data
+        for name in ["Squat + OHP", "Deadlift + Bench", "Squat", "Deadlift"] {
+            let button = app.buttons.matching(
+                NSPredicate(format: "label CONTAINS %@", name)
+            ).firstMatch
+            if button.waitForExistence(timeout: 3) {
+                button.tap()
+                return
+            }
+        }
+
+        // Strategy 2: Tap first cell
+        let firstCell = app.cells.firstMatch
+        if firstCell.waitForExistence(timeout: 3) {
+            firstCell.tap()
+            return
+        }
+    }
+
+    /// Navigate to a workout detail from History tab.
+    /// Returns true if navigation succeeded.
+    @discardableResult
+    func navigateToWorkoutDetail() -> Bool {
+        app.tabBars.buttons["History"].tap()
+        // History uses NavigationLink inside sections grouped by month
+        // Try tapping first cell
+        let firstCell = app.cells.firstMatch
+        if firstCell.waitForExistence(timeout: 5) {
+            firstCell.tap()
+            // Verify we navigated — look for Edit button (present on WorkoutDetailView)
+            let editButton = app.navigationBars.buttons["Edit"]
+            if editButton.waitForExistence(timeout: 5) {
+                return true
+            }
+        }
+
+        // Fallback: try tapping a static text that looks like a workout name
+        for name in ["Squat + OHP", "Deadlift + Bench"] {
+            let text = app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS %@", name)
+            ).firstMatch
+            if text.waitForExistence(timeout: 2) {
+                text.tap()
+                let editButton = app.navigationBars.buttons["Edit"]
+                if editButton.waitForExistence(timeout: 3) {
+                    return true
+                }
+            }
+        }
+
+        XCTFail("Could not navigate to workout detail")
+        return false
+    }
+}
+
+final class UIRegressionTests: UIRegressionTestCase {
     // MARK: - Tab Navigation
 
     func testTabBar_AllTabsExist() {
@@ -210,6 +306,9 @@ final class UIRegressionTests: XCTestCase {
         cancelActiveWorkout()
     }
 
+}
+
+final class UIRegressionHistorySettingsTests: UIRegressionTestCase {
     // MARK: - History Tab
 
     func testHistoryTab_ShowsWorkouts() {
@@ -333,7 +432,6 @@ final class UIRegressionTests: XCTestCase {
             editTMButton.tap()
             // Should present a sheet — verify it appeared
             // Look for the training max setup view
-            sleep(1)
             // Dismiss it
             let cancelButton = app.buttons["Cancel"]
             if cancelButton.waitForExistence(timeout: 2) {
@@ -344,7 +442,6 @@ final class UIRegressionTests: XCTestCase {
             app.swipeUp()
             if editTMButton.waitForExistence(timeout: 3) {
                 editTMButton.tap()
-                sleep(1)
                 let cancelButton = app.buttons["Cancel"]
                 if cancelButton.waitForExistence(timeout: 2) {
                     cancelButton.tap()
@@ -361,7 +458,6 @@ final class UIRegressionTests: XCTestCase {
         let importButton = app.buttons["Import from Strong App"]
         if importButton.waitForExistence(timeout: 3) {
             importButton.tap()
-            sleep(1)
             // Should present import sheet — dismiss it
             let cancelButton = app.buttons["Cancel"]
             if cancelButton.waitForExistence(timeout: 2) {
@@ -383,7 +479,6 @@ final class UIRegressionTests: XCTestCase {
         let backupButton = app.buttons["Backup & Restore"]
         if backupButton.waitForExistence(timeout: 3) {
             backupButton.tap()
-            sleep(1)
             // Dismiss the sheet
             let cancelButton = app.buttons["Cancel"]
             if cancelButton.waitForExistence(timeout: 2) {
@@ -397,6 +492,9 @@ final class UIRegressionTests: XCTestCase {
         }
     }
 
+}
+
+final class UIRegressionTemplateTests: UIRegressionTestCase {
     // MARK: - Template Management
 
     func testTemplate_SwipeToDelete() {
@@ -425,7 +523,6 @@ final class UIRegressionTests: XCTestCase {
         if editButton.waitForExistence(timeout: 2) {
             editButton.tap()
             // Should open template edit sheet
-            sleep(1)
             let cancelButton = app.buttons["Cancel"]
             if cancelButton.waitForExistence(timeout: 2) {
                 cancelButton.tap()
@@ -467,8 +564,6 @@ final class UIRegressionTests: XCTestCase {
         let editButton = app.buttons["Edit"]
         guard editButton.waitForExistence(timeout: 2) else { return }
         editButton.tap()
-        sleep(1)
-
         // Tap "Add Exercise"
         let addExercise = app.buttons["Add Exercise"]
         guard addExercise.waitForExistence(timeout: 3) else {
@@ -478,16 +573,12 @@ final class UIRegressionTests: XCTestCase {
             return
         }
         addExercise.tap()
-        sleep(1)
-
         // Should see "Create New Exercise" button
         let createNew = app.buttons["Create New Exercise"]
         XCTAssertTrue(createNew.waitForExistence(timeout: 3),
             "Create New Exercise button should exist in exercise picker")
 
         createNew.tap()
-        sleep(1)
-
         // Should see the New Exercise form
         XCTAssertTrue(app.navigationBars["New Exercise"].waitForExistence(timeout: 3),
             "Should navigate to New Exercise form")
@@ -512,7 +603,6 @@ final class UIRegressionTests: XCTestCase {
         if doneButton.waitForExistence(timeout: 2) { doneButton.tap() }
 
         // Cancel the template editor
-        sleep(1)
         let cancelEdit = app.buttons["Cancel"]
         if cancelEdit.exists { cancelEdit.tap() }
     }
@@ -528,8 +618,6 @@ final class UIRegressionTests: XCTestCase {
         let editButton = app.buttons["Edit"]
         guard editButton.waitForExistence(timeout: 2) else { return }
         editButton.tap()
-        sleep(1)
-
         // Should see weight/reps text fields for accessories (not main lifts)
         // Look for "lbs" or "reps" labels which appear next to the fields
         let lbsLabel = app.staticTexts["lbs"]
@@ -563,8 +651,6 @@ final class UIRegressionTests: XCTestCase {
         let editButton = app.buttons["Edit"]
         guard editButton.waitForExistence(timeout: 2) else { return }
         editButton.tap()
-        sleep(1)
-
         // Find set count stepper (plus.circle / minus.circle buttons)
         let plusButton = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "plus.circle")
@@ -577,7 +663,6 @@ final class UIRegressionTests: XCTestCase {
         if plusButton.waitForExistence(timeout: 3) {
             // Tap plus to increase set count — verify no crash
             plusButton.tap()
-            sleep(1)
         }
 
         // Cancel
@@ -598,103 +683,4 @@ final class UIRegressionTests: XCTestCase {
         XCTAssertTrue(anyTab.waitForExistence(timeout: 10), "App should show tab bar on launch")
     }
 
-    // MARK: - Alert Helpers
-
-    /// Dismiss any system alerts (HealthKit, notifications, etc.)
-    private func dismissSystemAlerts() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Don't Allow", "OK", "Allow", "Not Now", "Dismiss"] {
-            let button = springboard.buttons[label]
-            if button.waitForExistence(timeout: 1) {
-                button.tap()
-            }
-        }
-    }
-
-    /// Cancel an active workout via Cancel Workout → Discard Workout
-    private func cancelActiveWorkout() {
-        let cancelButton = app.buttons["Cancel Workout"]
-        if !cancelButton.exists {
-            app.swipeUp()
-        }
-        if cancelButton.waitForExistence(timeout: 3) {
-            cancelButton.tap()
-            let discardButton = app.buttons["Discard Workout"]
-            if discardButton.waitForExistence(timeout: 3) {
-                discardButton.tap()
-            }
-        }
-    }
-
-    // MARK: - Navigation Helpers
-
-    /// Navigate to the workout view (TemplateWorkoutView) by tapping first template
-    private func navigateToWorkoutView() {
-        app.tabBars.buttons["Workout"].tap()
-        sleep(1)
-
-        // Demo data seeds templates like "Squat + OHP" and "Deadlift + Bench"
-        // Template list uses Button in a List — rendered as cells
-        // Try multiple strategies to find and tap a template
-
-        // Strategy 1: Find button by known template name from demo data
-        for name in ["Squat + OHP", "Deadlift + Bench", "Squat", "Deadlift"] {
-            let button = app.buttons.matching(
-                NSPredicate(format: "label CONTAINS %@", name)
-            ).firstMatch
-            if button.waitForExistence(timeout: 3) {
-                button.tap()
-                sleep(2)
-                return
-            }
-        }
-
-        // Strategy 2: Tap first cell
-        let firstCell = app.cells.firstMatch
-        if firstCell.waitForExistence(timeout: 3) {
-            firstCell.tap()
-            sleep(2)
-            return
-        }
-    }
-
-    /// Navigate to a workout detail from History tab.
-    /// Returns true if navigation succeeded.
-    @discardableResult
-    private func navigateToWorkoutDetail() -> Bool {
-        app.tabBars.buttons["History"].tap()
-        sleep(1)
-
-        // History uses NavigationLink inside sections grouped by month
-        // Try tapping first cell
-        let firstCell = app.cells.firstMatch
-        if firstCell.waitForExistence(timeout: 5) {
-            firstCell.tap()
-            sleep(2)
-
-            // Verify we navigated — look for Edit button (present on WorkoutDetailView)
-            let editButton = app.navigationBars.buttons["Edit"]
-            if editButton.waitForExistence(timeout: 5) {
-                return true
-            }
-        }
-
-        // Fallback: try tapping a static text that looks like a workout name
-        for name in ["Squat + OHP", "Deadlift + Bench"] {
-            let text = app.staticTexts.matching(
-                NSPredicate(format: "label CONTAINS %@", name)
-            ).firstMatch
-            if text.waitForExistence(timeout: 2) {
-                text.tap()
-                sleep(2)
-                let editButton = app.navigationBars.buttons["Edit"]
-                if editButton.waitForExistence(timeout: 3) {
-                    return true
-                }
-            }
-        }
-
-        XCTFail("Could not navigate to workout detail")
-        return false
-    }
 }
