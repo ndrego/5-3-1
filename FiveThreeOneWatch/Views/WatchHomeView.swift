@@ -6,6 +6,9 @@ struct WatchHomeView: View {
     var repCountingManager: RepCountingManager
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.scenePhase) private var scenePhase
+    /// Reps to log with Done; the Digital Crown adjusts it from the target.
+    @State private var repsToLog: Double = 0
+    @FocusState private var repsFocused: Bool
 
     var body: some View {
         Group {
@@ -164,6 +167,58 @@ struct WatchHomeView: View {
 
     // MARK: - Current Set
 
+    private var adjustedReps: Int { Int(repsToLog.rounded()) }
+
+    /// Reps for this set. Turn the Digital Crown to log what you actually did
+    /// before tapping Done (starts at the target, or the counted reps).
+    private var repsAdjuster: some View {
+        let target = workoutManager.currentTargetReps
+        let changed = adjustedReps != target
+        return VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text("\(adjustedReps)\(workoutManager.currentIsAMRAP && !changed ? "+" : "") reps")
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .foregroundStyle(changed ? .yellow : .primary)
+                    .monospacedDigit()
+                if repsToLog > 0 {
+                    Image(systemName: "digitalcrown.arrow.counterclockwise")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if changed {
+                Text("target \(target)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .focusable()
+        .focused($repsFocused)
+        .digitalCrownRotation($repsToLog, from: 1, through: 100, by: 1, sensitivity: .low,
+                              isContinuous: false, isHapticFeedbackEnabled: true)
+        .onAppear { resetReps() }
+        .onChange(of: workoutManager.currentSetID) { resetReps() }
+        .onChange(of: workoutManager.currentTargetReps) { resetReps() }
+        .onChange(of: repCountingManager.repCount) { _, count in
+            // Counted reps fill it in; the crown can still correct them.
+            if repCountingManager.isActive, count > 0 { repsToLog = Double(count) }
+        }
+        .accessibilityLabel("\(adjustedReps) reps")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: repsToLog += 1
+            case .decrement: repsToLog = max(repsToLog - 1, 0)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func resetReps() {
+        repsToLog = Double(workoutManager.currentTargetReps)
+        repsFocused = true
+    }
+
     private var currentSetView: some View {
         VStack(spacing: 6) {
             Text(workoutManager.currentExercise)
@@ -186,20 +241,12 @@ struct WatchHomeView: View {
                     .fontWeight(.bold)
                     .foregroundStyle(.orange)
                     .monospacedDigit()
+            } else if workoutManager.currentIsTimed {
+                Text("\(workoutManager.currentTargetReps) sec")
+                    .font(.body)
+                    .fontWeight(.medium)
             } else {
-                HStack(spacing: 4) {
-                    Text("\(workoutManager.currentTargetReps)\(workoutManager.currentIsAMRAP ? "+" : "") \(workoutManager.currentIsTimed ? "sec" : "reps")")
-                        .font(.body)
-                        .fontWeight(.medium)
-                    if repCountingManager.isActive {
-                        Text("·")
-                            .foregroundStyle(.secondary)
-                        Text("\(repCountingManager.repCount)")
-                            .font(.body)
-                            .fontWeight(.bold)
-                            .foregroundStyle(.green)
-                    }
-                }
+                repsAdjuster
             }
 
             // Progress
@@ -225,7 +272,7 @@ struct WatchHomeView: View {
 
                 // Complete set button
                 Button {
-                    connectivity.sendCompleteSet()
+                    connectivity.sendCompleteSet(reps: workoutManager.currentIsTimed ? nil : adjustedReps)
                 } label: {
                     Label("Done", systemImage: "checkmark.circle.fill")
                         .font(.caption)

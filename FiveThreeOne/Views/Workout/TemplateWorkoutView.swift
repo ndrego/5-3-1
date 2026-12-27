@@ -1588,7 +1588,10 @@ struct TemplateWorkoutView: View {
         let setId = exerciseStates[i].sets[j].id
         workingOn(setID: setId)
         let detected = detectedRepCounts[setId]
-        exerciseStates[i].sets[j].actualReps = detected ?? exerciseStates[i].sets[j].targetReps
+        // Crown-adjusted reps from the watch win; then counted reps; then the target.
+        let logged = request.reps ?? detected ?? exerciseStates[i].sets[j].targetReps
+        // 0 would mean "not done" (isComplete is actualReps > 0); log at least 1.
+        exerciseStates[i].sets[j].actualReps = max(logged, 1)
         detectedRepCounts.removeValue(forKey: setId)
         if shouldStartRestAfterSet(exerciseIndex: i, setIndex: j) {
             startRest(setRestSeconds: exerciseStates[i].sets[j].restSeconds, setType: exerciseStates[i].sets[j].setType)

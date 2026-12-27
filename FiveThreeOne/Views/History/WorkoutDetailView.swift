@@ -38,12 +38,19 @@ struct WorkoutDetailView: View {
 
     // MARK: - Header
 
+    static func hasFiveThreeOneWork(_ workout: CompletedWorkout) -> Bool {
+        workout.exercisePerformances.contains { perf in
+            perf.sets.contains { [.main, .supplemental, .joker].contains($0.setType) }
+        }
+    }
+
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(workout.date, style: .date)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            if workout.cycleNumber > 0 {
+            // Cycle/week only means something for 5/3/1 work, not rep-range days.
+            if workout.cycleNumber > 0, Self.hasFiveThreeOneWork(workout) {
                 Text("Cycle \(workout.cycleNumber) — Week \(workout.weekNumber)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -117,10 +124,11 @@ struct WorkoutDetailView: View {
             }
 
             ForEach(Array(perf.sets.enumerated()), id: \.element.id) { index, set in
+                let label = Self.setLabel(index: index, in: perf.sets)
                 if isEditing {
-                    editableSetRow(perfId: perf.id, index: index, set: set)
+                    editableSetRow(perfId: perf.id, index: index, set: set, label: label)
                 } else {
-                    readOnlySetRow(index: index, set: set)
+                    readOnlySetRow(index: index, set: set, label: label)
                 }
             }
         }
@@ -131,9 +139,15 @@ struct WorkoutDetailView: View {
 
     // MARK: - Set Rows
 
-    private func readOnlySetRow(index: Int, set: CompletedSet) -> some View {
+    /// "W" for warm-ups; working sets numbered from 1, as in the workout view.
+    static func setLabel(index: Int, in sets: [CompletedSet]) -> String {
+        guard sets[index].setType != .warmup else { return "W" }
+        return "Set \(sets[...index].filter { $0.setType != .warmup }.count)"
+    }
+
+    private func readOnlySetRow(index: Int, set: CompletedSet, label: String) -> some View {
         HStack {
-            Text("Set \(index + 1)")
+            Text(label)
                 .font(.subheadline)
                 .frame(width: 50, alignment: .leading)
 
@@ -179,9 +193,9 @@ struct WorkoutDetailView: View {
         .padding(.vertical, 2)
     }
 
-    private func editableSetRow(perfId: UUID, index: Int, set: CompletedSet) -> some View {
+    private func editableSetRow(perfId: UUID, index: Int, set: CompletedSet, label: String) -> some View {
         HStack {
-            Text("Set \(index + 1)")
+            Text(label)
                 .font(.subheadline)
                 .frame(width: 50, alignment: .leading)
 

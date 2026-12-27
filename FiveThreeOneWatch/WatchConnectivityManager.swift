@@ -85,12 +85,15 @@ final class WatchConnectivityManager {
         send(["type": "requestState", "build": BuildInfo.display])
     }
 
-    func sendCompleteSet() {
-        let sent = send([
+    /// `reps`: what the user actually did (Digital Crown); nil logs the target.
+    func sendCompleteSet(reps: Int? = nil) {
+        var message: [String: Any] = [
             "type": "completeSet",
             "exerciseName": currentExerciseName ?? "",
             "setID": lastState?.setID ?? ""
-        ], hapticIfUndelivered: true)
+        ]
+        if let reps { message["reps"] = reps }
+        let sent = send(message, hapticIfUndelivered: true)
         if !sent {
             // Phone unreachable: tell the user it didn't go through rather than
             // silently showing the same set again.

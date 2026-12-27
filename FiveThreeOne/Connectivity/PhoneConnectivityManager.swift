@@ -5,6 +5,8 @@ import WatchConnectivity
 struct WatchCompleteSetRequest: Equatable {
     let exerciseName: String
     let setID: UUID?
+    /// Reps the user set with the Digital Crown; nil from older watch builds.
+    var reps: Int? = nil
 }
 
 /// Phone-side WatchConnectivity manager. Owns the workout state shown on the
@@ -370,6 +372,7 @@ extension PhoneConnectivityManager {
         let timestamps = message["timestamps"] as? [Double]
         let completeSetExercise = message["exerciseName"] as? String
         let completeSetID = message["setID"] as? String
+        let completedReps = (message["reps"] as? Int).flatMap { (0...100).contains($0) ? $0 : nil }
         let build = message["build"] as? String
         let kcal = message["kcal"] as? Double
         Task { @MainActor in
@@ -381,13 +384,15 @@ extension PhoneConnectivityManager {
             }
             manager.handle(type: type, repCount: repCount, bpm: bpm, viaMirror: viaMirror,
                            profileKey: profileKey, magnitudes: magnitudes, timestamps: timestamps,
-                           completeSetExercise: completeSetExercise, completeSetID: completeSetID, build: build)
+                           completeSetExercise: completeSetExercise, completeSetID: completeSetID,
+                           completedReps: completedReps, build: build)
         }
     }
 
     private func handle(type: String?, repCount: Int?, bpm: Double?, viaMirror: Bool,
                         profileKey: String?, magnitudes: [Double]?, timestamps: [Double]?,
-                        completeSetExercise: String?, completeSetID: String?, build: String?) {
+                        completeSetExercise: String?, completeSetID: String?,
+                        completedReps: Int?, build: String?) {
         switch type {
         case "requestState":
             if let build, build != self.watchBuild {
@@ -398,7 +403,8 @@ extension PhoneConnectivityManager {
         case "completeSet":
             self.watchRequestedCompleteSet = WatchCompleteSetRequest(
                 exerciseName: completeSetExercise ?? "",
-                setID: completeSetID.flatMap(UUID.init(uuidString:))
+                setID: completeSetID.flatMap(UUID.init(uuidString:)),
+                reps: completedReps
             )
         case "stopTimer":
             self.watchRequestedStopTimer = true

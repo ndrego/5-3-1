@@ -116,3 +116,25 @@ final class DataSafetyTests: XCTestCase {
         XCTAssertTrue(settings.roundWeight(137.4).isFinite)
     }
 }
+
+@MainActor
+final class WorkoutDetailLabelTests: XCTestCase {
+    private func set(_ type: SetType) -> CompletedSet {
+        CompletedSet(weight: 100, targetReps: 5, actualReps: 5, isAMRAP: false, setType: type)
+    }
+
+    func testWarmupsShowWAndWorkingSetsCountFromOne() {
+        let sets = [set(.warmup), set(.warmup), set(.warmup), set(.accessory), set(.accessory), set(.accessory)]
+        XCTAssertEqual(sets.indices.map { WorkoutDetailView.setLabel(index: $0, in: sets) },
+                       ["W", "W", "W", "Set 1", "Set 2", "Set 3"])
+    }
+
+    func testCycleWeekOnlyFor531Work() {
+        let repDay = CompletedWorkout(templateName: "Deadlift + Bench (Reps)", cycleNumber: 14, weekNumber: 4,
+            exercisePerformances: [ExercisePerformance(exerciseName: "Deadlift", sets: [set(.warmup), set(.accessory)], sortOrder: 0)])
+        let fiveThreeOne = CompletedWorkout(templateName: "Deadlift + Bench", cycleNumber: 14, weekNumber: 1,
+            exercisePerformances: [ExercisePerformance(exerciseName: "Deadlift", mainLift: "deadlift", sets: [set(.main)], sortOrder: 0)])
+        XCTAssertFalse(WorkoutDetailView.hasFiveThreeOneWork(repDay))
+        XCTAssertTrue(WorkoutDetailView.hasFiveThreeOneWork(fiveThreeOne))
+    }
+}
