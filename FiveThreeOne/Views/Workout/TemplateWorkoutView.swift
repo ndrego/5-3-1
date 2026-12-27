@@ -2004,7 +2004,8 @@ struct TemplateWorkoutView: View {
         for state in exerciseStates {
             let templateEntry = originalEntries.first(where: { $0.exerciseName == state.exerciseName })
             let templateRest = templateEntry?.defaultRestSeconds
-            for set in state.sets {
+            // Warm-ups always get their own short rest; that's not a customization.
+            for set in state.sets where set.setType != .warmup {
                 if set.restSeconds != templateRest {
                     changes.restTimersCustomized = true
                     break
@@ -2071,7 +2072,8 @@ struct TemplateWorkoutView: View {
         if selections.saveSetCounts {
             for i in updatedEntries.indices where !updatedEntries[i].isMainLift {
                 if let state = exerciseStates.first(where: { $0.exerciseName == updatedEntries[i].exerciseName }) {
-                    updatedEntries[i].defaultSets = state.sets.count
+                    // Working sets only: warm-ups are generated on top of these.
+                    updatedEntries[i].defaultSets = state.sets.filter { $0.setType != .warmup }.count
                 }
             }
         }
@@ -2080,7 +2082,7 @@ struct TemplateWorkoutView: View {
             for i in updatedEntries.indices {
                 if let state = exerciseStates.first(where: { $0.exerciseName == updatedEntries[i].exerciseName }) {
                     // Use the last non-nil rest override from this exercise's sets
-                    let customRest = state.sets.compactMap { $0.restSeconds }.last
+                    let customRest = state.sets.filter { $0.setType != .warmup }.compactMap { $0.restSeconds }.last
                     if let rest = customRest {
                         updatedEntries[i].defaultRestSeconds = rest
                     }

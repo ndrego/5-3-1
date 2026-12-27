@@ -193,6 +193,32 @@ extension WorkoutTemplate {
         try? context.save()
         return added
     }
+
+    /// One-time repair (Dec 2026): saving template changes after a workout used
+    /// to count warm-up sets as working sets, so exercises with warm-ups went
+    /// from 3 working sets to 6. Resets built-in rep-range exercises whose set
+    /// count grew by exactly their warm-ups (1–3) back to the built-in count.
+    static func repairWarmupInflatedSetCounts(in context: ModelContext) {
+        let key = "repair.warmupInflatedSetCounts.v1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let builtIns = Dictionary(uniqueKeysWithValues: repRangeTemplates().map { ($0.name, $0.entries) })
+        for template in (try? context.fetch(FetchDescriptor<WorkoutTemplate>())) ?? [] {
+            guard let originals = builtIns[template.name] else { continue }
+            var entries = template.exerciseEntries
+            var changed = false
+            for i in entries.indices where entries[i].warmupSets == true {
+                guard let original = originals.first(where: { $0.exerciseName == entries[i].exerciseName }),
+                      let builtInSets = original.defaultSets,
+                      let current = entries[i].defaultSets,
+                      (1...3).contains(current - builtInSets) else { continue }
+                entries[i].defaultSets = builtInSets
+                changed = true
+            }
+            if changed { template.exerciseEntries = entries }
+        }
+        try? context.save()
+        UserDefaults.standard.set(true, forKey: key)
+    }
 }
 
 struct TemplateExerciseEntry: Codable, Identifiable, Hashable {

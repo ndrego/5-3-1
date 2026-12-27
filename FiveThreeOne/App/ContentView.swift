@@ -64,6 +64,7 @@ struct MainTabView: View {
             connectivity.activate()
             connectivity.clearWorkoutState()
             Exercise.seedDefaults(in: modelContext)
+            WorkoutTemplate.repairWarmupInflatedSetCounts(in: modelContext)
         }
     }
 }

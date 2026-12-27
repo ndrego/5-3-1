@@ -206,3 +206,28 @@ final class RepRangeTemplateTests: XCTestCase {
         XCTAssertEqual(TemplateExerciseEntry(exerciseName: "Curl", repRangeMax: 12).repRange, 12...12)
     }
 }
+
+@MainActor
+final class WarmupSetCountRepairTests: XCTestCase {
+    func testInflatedCountsResetButUserChoicesKept() throws {
+        UserDefaults.standard.removeObject(forKey: "repair.warmupInflatedSetCounts.v1")
+        let container = try ModelContainer(
+            for: WorkoutTemplate.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = container.mainContext
+        WorkoutTemplate.addRepRangeTemplates(in: context)
+        let template = try XCTUnwrap(context.fetch(FetchDescriptor<WorkoutTemplate>())
+            .first { $0.name == "Deadlift + Bench (Reps)" })
+        var entries = template.exerciseEntries
+        entries[0].defaultSets = 6   // Deadlift: 3 working + 3 warm-ups saved by the old bug
+        entries[1].defaultSets = 4   // Bench: +1, also inflated by one warm-up
+        entries[2].defaultSets = 5   // Row: no warm-ups, so 5 is a real choice
+        template.exerciseEntries = entries
+
+        WorkoutTemplate.repairWarmupInflatedSetCounts(in: context)
+
+        XCTAssertEqual(template.exerciseEntries.map(\.defaultSets).prefix(3), [3, 3, 5])
+        UserDefaults.standard.removeObject(forKey: "repair.warmupInflatedSetCounts.v1")
+    }
+}
