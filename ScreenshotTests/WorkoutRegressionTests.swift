@@ -85,7 +85,8 @@ class WorkoutRegressionTestCase: XCTestCase {
     @discardableResult
     func navigateToWorkoutDetail() -> Bool {
         app.tabBars.buttons["History"].tap()
-        let firstCell = app.cells.firstMatch
+        // Workout rows, not the Year in Review banner that tops History in December/January.
+        let firstCell = app.buttons.matching(identifier: "workout-row").firstMatch
         if firstCell.waitForExistence(timeout: 5) {
             firstCell.tap()
             let editButton = app.navigationBars.buttons["Edit"]

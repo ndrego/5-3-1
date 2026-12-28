@@ -138,3 +138,53 @@ final class WorkoutDetailLabelTests: XCTestCase {
         XCTAssertTrue(WorkoutDetailView.hasFiveThreeOneWork(fiveThreeOne))
     }
 }
+
+@MainActor
+final class YearInReviewTests: XCTestCase {
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: y, month: m, day: d, hour: 10))!
+    }
+
+    private func workout(_ date: Date, template: String = "Deadlift + Bench", sets: [CompletedSet]) -> CompletedWorkout {
+        CompletedWorkout(date: date, templateName: template, cycleNumber: 1, weekNumber: 1,
+                         exercisePerformances: [ExercisePerformance(exerciseName: "Deadlift", mainLift: "deadlift", sets: sets, sortOrder: 0)],
+                         durationSeconds: 3600)
+    }
+
+    private func set(_ w: Double, _ r: Int, _ type: SetType = .main) -> CompletedSet {
+        CompletedSet(weight: w, targetReps: r, actualReps: r, isAMRAP: false, setType: type)
+    }
+
+    func testTotalsExcludeWarmupsAndOtherYears() {
+        let list = [
+            workout(day(2026, 3, 2), sets: [set(135, 5, .warmup), set(300, 5), set(300, 5)]),
+            workout(day(2026, 3, 9), sets: [set(310, 3)]),
+            workout(day(2025, 12, 30), sets: [set(999, 1)]),
+        ]
+        let r = YearInReview(workouts: list, year: 2026)
+        XCTAssertEqual(r.workouts, 2)
+        XCTAssertEqual(r.sets, 3)
+        XCTAssertEqual(r.volume, 300 * 5 * 2 + 310 * 3)
+        XCTAssertEqual(r.bestMonth?.month, 3)
+        XCTAssertEqual(r.bestLifts.first?.lift, .deadlift)
+        XCTAssertEqual(r.bestLifts.first?.weight, 300)   // 300×5 (350 e1RM) beats 310×3 (341)
+        XCTAssertEqual(r.seconds, 7200)
+    }
+
+    func testStreakAndFavoriteDay() {
+        // Three consecutive Mondays, then a gap, then one more.
+        let list = [day(2026, 1, 5), day(2026, 1, 12), day(2026, 1, 19), day(2026, 2, 9)].map { workout($0, sets: [set(200, 5)]) }
+        let r = YearInReview(workouts: list, year: 2026)
+        XCTAssertEqual(r.longestStreak, 3)
+        XCTAssertEqual(r.weeksTrained.count, 4)
+        XCTAssertEqual(r.favoriteDays, ["Mon"])
+    }
+
+    func testRepRangeChapter() {
+        let list = [workout(day(2026, 12, 20), template: "Squat + OHP (Reps)", sets: [set(225, 8, .accessory)]),
+                    workout(day(2026, 12, 6), sets: [set(300, 5)])]
+        let r = YearInReview(workouts: list, year: 2026)
+        XCTAssertEqual(r.repRangeSessions, 1)
+        XCTAssertEqual(r.firstRepRangeDate, day(2026, 12, 20))
+    }
+}

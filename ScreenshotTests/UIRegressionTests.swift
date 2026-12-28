@@ -92,7 +92,8 @@ class UIRegressionTestCase: XCTestCase {
         app.tabBars.buttons["History"].tap()
         // History uses NavigationLink inside sections grouped by month
         // Try tapping first cell
-        let firstCell = app.cells.firstMatch
+        // Workout rows, not the Year in Review banner that tops History in December/January.
+        let firstCell = app.buttons.matching(identifier: "workout-row").firstMatch
         if firstCell.waitForExistence(timeout: 5) {
             firstCell.tap()
             // Verify we navigated — look for Edit button (present on WorkoutDetailView)
